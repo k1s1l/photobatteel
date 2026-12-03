@@ -5,22 +5,37 @@ export interface PrizeRules {
   threshold: number;
   /** Stars added per 100 paid votes over the threshold (50 = +0.5 per vote). */
   perHundred: number;
+  /** With fewer paid votes than this the prize is `reduced` (0 = no such rule). */
+  minVotes: number;
+  reduced: number;
 }
 
 export interface PrizeState {
   /** Prize in whole stars (halves are rounded down). */
   stars: number;
-  /** Paid votes still needed before the prize starts growing (0 once it grows). */
+  /** Paid votes still needed: for the full prize while it is reduced, otherwise before it starts growing (0 once it grows). */
   left: number;
   paidVotes: number;
+  /** Set while the prize is reduced: the full prize the battle gets at `minVotes` paid votes. */
+  full?: number;
 }
 
-export function prizeRules(settings: Pick<BotSettings, 'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred'>): PrizeRules | null {
-  return settings.prizeEnabled ? { base: settings.prizeBase, threshold: settings.prizeThreshold, perHundred: settings.prizePerHundred } : null;
+export function prizeRules(
+  settings: Pick<BotSettings, 'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced'>,
+): PrizeRules | null {
+  return settings.prizeEnabled
+    ? { base: settings.prizeBase, threshold: settings.prizeThreshold, perHundred: settings.prizePerHundred, minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }
+    : null;
 }
 
-/** 300⭐; after 600 paid votes every vote adds 0.5⭐: 700 votes → 350⭐. No upper limit. */
+/**
+ * 300⭐; after 600 paid votes every vote adds 0.5⭐: 700 votes → 350⭐. No upper limit.
+ * With a minimum (e.g. 300 votes), a battle that collects fewer paid votes gets the reduced prize (e.g. 150⭐).
+ */
 export function prizeFor(paidVotes: number, rules: PrizeRules): PrizeState {
+  if (rules.minVotes > 0 && paidVotes < rules.minVotes) {
+    return { stars: rules.reduced, left: rules.minVotes - paidVotes, paidVotes, full: prizeFor(rules.minVotes, rules).stars };
+  }
   const over = Math.max(0, paidVotes - rules.threshold);
   return { stars: rules.base + Math.floor((over * rules.perHundred) / 100), left: Math.max(0, rules.threshold - paidVotes), paidVotes };
 }

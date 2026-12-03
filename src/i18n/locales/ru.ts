@@ -286,9 +286,15 @@ export const ru = {
       `${p.tiebreak ? '⚡ Переголосование! ' : ''}${p.final ? p.roundName : `${p.roundName} · Пара ${p.duel}`}`,
     voteButton: (p: { side: number; votes: number }) => `Поддержать ${p.side} · ${p.votes}`,
     endsAtButton: (time: string) => `⏱ Голосование до ${time}`,
-    prizeButton: (p: { stars: number; left: number }) => (p.left > 0 ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов до роста` : `💰 Приз ${p.stars}⭐ — растёт с каждым голосом!`),
-    prizeHint: (p: { threshold: number; perVote: string }) =>
-      `💰 Когда в батле наберётся ${p.threshold} платных голосов, каждый следующий платный голос добавляет +${p.perVote}⭐ к призу. Без ограничений!`,
+    prizeButton: (p: { stars: number; left: number; full?: number }) =>
+      p.full !== undefined
+        ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов — и приз ${p.full}⭐`
+        : p.left > 0
+          ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов до роста`
+          : `💰 Приз ${p.stars}⭐ — растёт с каждым голосом!`,
+    prizeHint: (p: { threshold: number; perVote: string; minVotes: number; reduced: number }) =>
+      (p.minVotes > 0 ? `💰 Меньше ${p.minVotes} платных голосов за батл — приз ${p.reduced}⭐. ` : '💰 ') +
+      `После ${p.threshold} платных голосов каждый следующий добавляет +${p.perVote}⭐ к призу. Без ограничений!`,
     timeHint: 'Голосование продлевается на 5 минут, если в последние минуты кто-то закидывает голоса.',
     challengeCaption: (p: { goal: number; end: string }) =>
       `🎯 <b>Проходишь дальше, если набираешь ${p.goal} голосов!</b>\n\nГолосование до ${p.end}. Жми кнопку ниже, а «⭐ +1 голос» — чтобы помочь ещё сильнее.`,
@@ -952,8 +958,9 @@ export const ru = {
     monobankError: '⚠️ Не удалось получить счета Monobank (токен неверный или лимит запросов — попробуй через минуту).',
     transfersTitle: '<b>🔎 Заявки на перевод</b>',
     transfersEmpty: 'Открытых заявок нет.',
-    transferRow: (p: { id: number; code: string; amount: string; votes: number; buyer: string; status: string }) =>
-      `#${p.id} · <code>${p.code}</code> · ${p.amount} · ${p.votes} гол. · ${p.buyer} · ${p.status}`,
+    transferRow: (p: { id: number; code: string; amount: string; votes: number; buyer: string; status: string; created: string; claimed: string | null }) =>
+      `#${p.id} · <code>${p.code}</code> · ${p.amount} · ${p.votes} гол. · ${p.buyer} · ${p.status}\n` +
+      `   🕐 заявка: ${p.created} · ${p.claimed ? `✅ «Я оплатил»: ${p.claimed}` : '«Я оплатил» не нажимал'}`,
     transferExpiredStatus: '⌛ время вышло — можно подтвердить',
     transferAutoConfirmed: (code: string) => `✅ Оплата ${code} подтверждена автоматически по выписке Monobank — нажимать ничего не нужно.`,
     transferReview: (p: { id: number; code: string; amount: string; votes: number; buyer: string; spot?: boolean; bank?: 'not_found' | 'error' | null }) =>
@@ -967,20 +974,26 @@ export const ru = {
     transferDeclined: (id: number) => `❌ Перевод #${id} отклонён.`,
     prize: {
       button: '💰 Призовой фонд',
-      screen: (p: { enabled: boolean; base: number; threshold: number; perVote: string; current: string | null }) =>
+      screen: (p: { enabled: boolean; base: number; threshold: number; perVote: string; current: string | null; extra?: string }) =>
         `<b>💰 Растущий призовой фонд</b>\n\n` +
         `${p.enabled ? '✅ Включён' : '⛔ Выключен'}\n` +
-        `Приз: <b>${p.base}⭐</b>. После <b>${p.threshold}</b> платных голосов за батл каждый платный голос добавляет <b>+${p.perVote}⭐</b>. Без потолка.\n\n` +
+        `Приз: <b>${p.base}⭐</b>. После <b>${p.threshold}</b> платных голосов за батл каждый платный голос добавляет <b>+${p.perVote}⭐</b>. Без потолка.${p.extra ?? ''}\n\n` +
         'Считаются только платные голоса (звёзды и банка) во всех парах батла. Бесплатные, бонусные за друзей и добавленные вручную — не считаются. ' +
         'Под кнопками каждой пары строка «💰 Приз …» обновляется раз в 2–3 минуты.' +
         (p.current ? `\n\n${p.current}` : ''),
-      current: (p: { battle: string; paid: number; stars: number; left: number }) =>
-        `Сейчас «${p.battle}»: платных голосов — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` + (p.left > 0 ? ` (до роста ещё ${p.left})` : ' — растёт!'),
+      current: (p: { battle: string; paid: number; stars: number; left: number; full?: number }) =>
+        `Сейчас «${p.battle}»: платных голосов — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` +
+        (p.full !== undefined ? ` (до приза ${p.full}⭐ ещё ${p.left})` : p.left > 0 ? ` (до роста ещё ${p.left})` : ' — растёт!'),
       enable: '✅ Включить',
       disable: '⛔ Выключить',
       baseButton: (n: number) => `⭐ Приз: ${n}`,
       thresholdButton: (n: number) => `🎯 Порог: ${n} голосов`,
       rateButton: (v: string) => `➕ За голос: ${v}⭐`,
+      minVotesButton: (n: number) => (n > 0 ? `📉 Меньше ${n} голосов → приз меньше` : '📉 Уменьшение приза: выкл'),
+      reducedButton: (n: number) => `📉 Уменьшенный приз: ${n}⭐`,
+      askMinVotes: 'Если за батл наберётся меньше скольки платных голосов, приз будет уменьшенным? Например <code>300</code>. <code>0</code> — выключить.',
+      askReduced: 'Какой приз, если платных голосов мало? Например <code>150</code>.',
+      minRule: (p: { minVotes: number; reduced: number }) => `\n📉 Меньше <b>${p.minVotes}</b> платных голосов за батл — приз <b>${p.reduced}⭐</b>.`,
       askBase: 'Пришли начальный приз в звёздах, например <code>300</code>.',
       askThreshold: 'После скольких платных голосов приз начинает расти? Например <code>600</code>.',
       askRate: 'Сколько звёзд добавляет каждый голос сверх порога? Например <code>0,5</code> или <code>1</code>.',

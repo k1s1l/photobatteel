@@ -381,6 +381,9 @@ model BotSettings {
   prizeBase          Int      @default(300)
   prizeThreshold     Int      @default(600)
   prizePerHundred    Int      @default(50)
+  /// With fewer paid votes than this in a battle the prize is `prizeReduced` instead (0 = off)
+  prizeMinVotes      Int      @default(0)
+  prizeReduced       Int      @default(150)
   updatedById        Int?
   updatedAt          DateTime @updatedAt
 }

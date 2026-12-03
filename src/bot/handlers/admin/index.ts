@@ -78,7 +78,7 @@ async function adminInputRouter(ctx: BotContext, next: () => Promise<void>): Pro
   if (state.kind === 'admin_votes') return handleVotesInput(ctx, state.duelId, state.side, text);
   if (state.kind !== 'admin_input') return next();
   if (state.action === 'transfer_details') return handleTransferDetailsInput(ctx, text);
-  if (state.action === 'prize_base' || state.action === 'prize_threshold' || state.action === 'prize_rate') return handlePrizeInput(ctx, state.action, text);
+  if (state.action === 'prize_base' || state.action === 'prize_threshold' || state.action === 'prize_rate' || state.action === 'prize_min' || state.action === 'prize_reduced') return handlePrizeInput(ctx, state.action, text);
   if (state.action === 'final_spot_price') return handleFinalSpotPriceInput(ctx, text);
   if (state.action === 'final_spot_price_card') return handleFinalSpotCardPriceInput(ctx, text);
   if (state.action === 'final_spot_grant') return handleFinalSpotGrantInput(ctx, text);

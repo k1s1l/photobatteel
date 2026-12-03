@@ -35,6 +35,8 @@ export type SettingsPatch = Partial<
     | 'prizeBase'
     | 'prizeThreshold'
     | 'prizePerHundred'
+    | 'prizeMinVotes'
+    | 'prizeReduced'
   >
 >;
 
@@ -79,7 +81,7 @@ export class SettingsService {
     if (patch.finalSpotPrice !== undefined && (!Number.isInteger(patch.finalSpotPrice) || patch.finalSpotPrice < 1 || patch.finalSpotPrice > 100_000)) {
       throw new RangeError('Invalid finalSpotPrice');
     }
-    for (const key of ['prizeBase', 'prizeThreshold', 'prizePerHundred'] as const) {
+    for (const key of ['prizeBase', 'prizeThreshold', 'prizePerHundred', 'prizeMinVotes', 'prizeReduced'] as const) {
       const value = patch[key];
       if (value !== undefined && (!Number.isInteger(value) || value < 0 || value > 10_000_000)) throw new RangeError(`Invalid ${key}`);
     }

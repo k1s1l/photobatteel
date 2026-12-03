@@ -23,7 +23,7 @@ export interface DuelKeyboardData {
   /** A challenge photo: one button "Support · 5 / 20". */
   goal?: number | null;
   /** The growing prize of the battle: stars now and paid votes left until it starts growing. */
-  prize?: { stars: number; left: number } | null;
+  prize?: { stars: number; left: number; full?: number } | null;
 }
 
 /** Two buttons per row ("1 · 2", then "3 · 4" in a group final), or one per row when stacked. */

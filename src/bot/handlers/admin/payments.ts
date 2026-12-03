@@ -218,6 +218,8 @@ async function showTransfers(ctx: BotContext): Promise<void> {
         votes: payment.votes,
         buyer: escapeHtml(truncate(displayName(payment.user), 24)) + (payment.user.username ? ` @${escapeHtml(payment.user.username)}` : ''),
         status: payment.status === 'CANCELLED' ? a.transferExpiredStatus : a.paymentStatus[payment.status],
+        created: formatDateTime(payment.createdAt, ctx.deps.env.TIMEZONE, ctx.locale.intl),
+        claimed: payment.claimedAt ? formatDateTime(payment.claimedAt, ctx.deps.env.TIMEZONE, ctx.locale.intl) : null,
       }),
     );
   }

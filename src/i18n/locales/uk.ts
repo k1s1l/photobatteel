@@ -267,8 +267,15 @@ export const uk: Locale = {
     stage: (p) => `${p.tiebreak ? '⚡ Переголосування! ' : ''}${p.final ? p.roundName : `${p.roundName} · Пара ${p.duel}`}`,
     voteButton: (p) => `Підтримати ${p.side} · ${p.votes}`,
     endsAtButton: (time: string) => `⏱ Голосування до ${time}`,
-    prizeButton: (p) => (p.left > 0 ? `💰 Приз ${p.stars}⭐ · ще ${p.left} голосів до росту` : `💰 Приз ${p.stars}⭐ — росте з кожним голосом!`),
-    prizeHint: (p) => `💰 Коли в батлі набереться ${p.threshold} платних голосів, кожен наступний платний голос додає +${p.perVote}⭐ до призу. Без обмежень!`,
+    prizeButton: (p) =>
+      p.full !== undefined
+        ? `💰 Приз ${p.stars}⭐ · ще ${p.left} голосів — і приз ${p.full}⭐`
+        : p.left > 0
+          ? `💰 Приз ${p.stars}⭐ · ще ${p.left} голосів до росту`
+          : `💰 Приз ${p.stars}⭐ — росте з кожним голосом!`,
+    prizeHint: (p) =>
+      (p.minVotes > 0 ? `💰 Менше ${p.minVotes} платних голосів за батл — приз ${p.reduced}⭐. ` : '💰 ') +
+      `Після ${p.threshold} платних голосів кожен наступний додає +${p.perVote}⭐ до призу. Без обмежень!`,
     timeHint: 'Голосування продовжується на 5 хвилин, якщо в останні хвилини хтось закидає голоси.',
     challengeCaption: (p: { goal: number; end: string }) =>
       `🎯 <b>Проходиш далі, якщо набираєш ${p.goal} голосів!</b>\n\nГолосування до ${p.end}. Тисни кнопку нижче, а «⭐ +1 голос» — щоб допомогти ще сильніше.`,
@@ -884,7 +891,9 @@ export const uk: Locale = {
     monobankError: '⚠️ Не вдалося отримати рахунки Monobank (токен невірний або ліміт запитів — спробуй за хвилину).',
     transfersTitle: '<b>🔎 Заявки на переказ</b>',
     transfersEmpty: 'Відкритих заявок немає.',
-    transferRow: (p) => `#${p.id} · <code>${p.code}</code> · ${p.amount} · ${p.votes} гол. · ${p.buyer} · ${p.status}`,
+    transferRow: (p) =>
+      `#${p.id} · <code>${p.code}</code> · ${p.amount} · ${p.votes} гол. · ${p.buyer} · ${p.status}\n` +
+      `   🕐 заявка: ${p.created} · ${p.claimed ? `✅ «Я оплатив»: ${p.claimed}` : '«Я оплатив» не натискав'}`,
     transferExpiredStatus: '⌛ час вийшов — можна підтвердити',
     transferAutoConfirmed: (code: string) => `✅ Оплату ${code} підтверджено автоматично за випискою Monobank — натискати нічого не потрібно.`,
     transferReview: (p) =>
@@ -901,16 +910,23 @@ export const uk: Locale = {
       screen: (p) =>
         `<b>💰 Призовий фонд, що росте</b>\n\n` +
         `${p.enabled ? '✅ Увімкнено' : '⛔ Вимкнено'}\n` +
-        `Приз: <b>${p.base}⭐</b>. Після <b>${p.threshold}</b> платних голосів за батл кожен платний голос додає <b>+${p.perVote}⭐</b>. Без стелі.\n\n` +
+        `Приз: <b>${p.base}⭐</b>. Після <b>${p.threshold}</b> платних голосів за батл кожен платний голос додає <b>+${p.perVote}⭐</b>. Без стелі.${p.extra ?? ''}\n\n` +
         'Рахуються лише платні голоси (зірки й банка) у всіх парах батлу. Безкоштовні, бонусні за друзів і додані вручну — не рахуються. ' +
         'Під кнопками кожної пари рядок «💰 Приз …» оновлюється раз на 2–3 хвилини.' +
         (p.current ? `\n\n${p.current}` : ''),
-      current: (p) => `Зараз «${p.battle}»: платних голосів — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` + (p.left > 0 ? ` (до росту ще ${p.left})` : ' — росте!'),
+      current: (p) =>
+        `Зараз «${p.battle}»: платних голосів — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` +
+        (p.full !== undefined ? ` (до призу ${p.full}⭐ ще ${p.left})` : p.left > 0 ? ` (до росту ще ${p.left})` : ' — росте!'),
       enable: '✅ Увімкнути',
       disable: '⛔ Вимкнути',
       baseButton: (n) => `⭐ Приз: ${n}`,
       thresholdButton: (n) => `🎯 Поріг: ${n} голосів`,
       rateButton: (v) => `➕ За голос: ${v}⭐`,
+      minVotesButton: (n) => (n > 0 ? `📉 Менше ${n} голосів → приз менший` : '📉 Зменшення призу: вимк'),
+      reducedButton: (n) => `📉 Зменшений приз: ${n}⭐`,
+      askMinVotes: 'Якщо за батл набереться менше скількох платних голосів, приз буде зменшеним? Наприклад <code>300</code>. <code>0</code> — вимкнути.',
+      askReduced: 'Який приз, якщо платних голосів мало? Наприклад <code>150</code>.',
+      minRule: (p) => `\n📉 Менше <b>${p.minVotes}</b> платних голосів за батл — приз <b>${p.reduced}⭐</b>.`,
       askBase: 'Надішли початковий приз у зірках, наприклад <code>300</code>.',
       askThreshold: 'Після скількох платних голосів приз починає рости? Наприклад <code>600</code>.',
       askRate: 'Скільки зірок додає кожен голос понад поріг? Наприклад <code>0,5</code> або <code>1</code>.',

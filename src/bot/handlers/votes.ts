@@ -44,6 +44,6 @@ export function registerVoteHandlers(bot: Telegraf<BotContext>): void {
   bot.action(DUEL_TIME, (ctx) => answer(ctx, ctx.locale.duel.timeHint));
   bot.action(DUEL_PRIZE, async (ctx) => {
     const settings = await ctx.deps.services.settings.get();
-    await answer(ctx, ctx.locale.duel.prizeHint({ threshold: settings.prizeThreshold, perVote: formatPerVote(settings.prizePerHundred) }), true);
+    await answer(ctx, ctx.locale.duel.prizeHint({ threshold: settings.prizeThreshold, perVote: formatPerVote(settings.prizePerHundred), minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }), true);
   });
 }
