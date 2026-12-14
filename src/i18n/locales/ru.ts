@@ -286,15 +286,19 @@ export const ru = {
       `${p.tiebreak ? '⚡ Переголосование! ' : ''}${p.final ? p.roundName : `${p.roundName} · Пара ${p.duel}`}`,
     voteButton: (p: { side: number; votes: number }) => `Поддержать ${p.side} · ${p.votes}`,
     endsAtButton: (time: string) => `⏱ Голосование до ${time}`,
-    prizeButton: (p: { stars: number; left: number; full?: number }) =>
+    prizeButton: (p: { stars: number; left: number; full?: number; next?: number }) =>
       p.full !== undefined
         ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов — и приз ${p.full}⭐`
-        : p.left > 0
+        : p.next !== undefined
+          ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов — и приз ${p.next}⭐!`
+          : p.left > 0
           ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов до роста`
           : `💰 Приз ${p.stars}⭐ — растёт с каждым голосом!`,
-    prizeHint: (p: { threshold: number; perVote: string; minVotes: number; reduced: number }) =>
+    prizeHint: (p: { threshold: number; perVote: string; minVotes: number; reduced: number; stepVotes: number; stepStars: number }) =>
       (p.minVotes > 0 ? `💰 Меньше ${p.minVotes} платных голосов за батл — приз ${p.reduced}⭐. ` : '💰 ') +
-      `После ${p.threshold} платных голосов каждый следующий добавляет +${p.perVote}⭐ к призу. Без ограничений!`,
+      (p.stepVotes > 0
+        ? `После ${p.threshold} платных голосов каждые ${p.stepVotes} голосов добавляют +${p.stepStars}⭐ к призу. Без ограничений!`
+        : `После ${p.threshold} платных голосов каждый следующий добавляет +${p.perVote}⭐ к призу. Без ограничений!`),
     timeHint: 'Голосование продлевается на 5 минут, если в последние минуты кто-то закидывает голоса.',
     challengeCaption: (p: { goal: number; end: string }) =>
       `🎯 <b>Проходишь дальше, если набираешь ${p.goal} голосов!</b>\n\nГолосование до ${p.end}. Жми кнопку ниже, а «⭐ +1 голос» — чтобы помочь ещё сильнее.`,
@@ -974,16 +978,16 @@ export const ru = {
     transferDeclined: (id: number) => `❌ Перевод #${id} отклонён.`,
     prize: {
       button: '💰 Призовой фонд',
-      screen: (p: { enabled: boolean; base: number; threshold: number; perVote: string; current: string | null; extra?: string }) =>
+      screen: (p: { enabled: boolean; base: number; threshold: number; perVote: string; current: string | null; extra?: string; steps?: boolean }) =>
         `<b>💰 Растущий призовой фонд</b>\n\n` +
         `${p.enabled ? '✅ Включён' : '⛔ Выключен'}\n` +
-        `Приз: <b>${p.base}⭐</b>. После <b>${p.threshold}</b> платных голосов за батл каждый платный голос добавляет <b>+${p.perVote}⭐</b>. Без потолка.${p.extra ?? ''}\n\n` +
+        `Приз: <b>${p.base}⭐</b>.` + (p.steps ? '' : ` После <b>${p.threshold}</b> платных голосов за батл каждый платный голос добавляет <b>+${p.perVote}⭐</b>.`) + ` Без потолка.${p.extra ?? ''}\n\n` +
         'Считаются только платные голоса (звёзды и банка) во всех парах батла. Бесплатные, бонусные за друзей и добавленные вручную — не считаются. ' +
         'Под кнопками каждой пары строка «💰 Приз …» обновляется раз в 2–3 минуты.' +
         (p.current ? `\n\n${p.current}` : ''),
-      current: (p: { battle: string; paid: number; stars: number; left: number; full?: number }) =>
+      current: (p: { battle: string; paid: number; stars: number; left: number; full?: number; next?: number }) =>
         `Сейчас «${p.battle}»: платных голосов — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` +
-        (p.full !== undefined ? ` (до приза ${p.full}⭐ ещё ${p.left})` : p.left > 0 ? ` (до роста ещё ${p.left})` : ' — растёт!'),
+        (p.full !== undefined ? ` (до приза ${p.full}⭐ ещё ${p.left})` : p.next !== undefined ? ` (до приза ${p.next}⭐ ещё ${p.left})` : p.left > 0 ? ` (до роста ещё ${p.left})` : ' — растёт!'),
       enable: '✅ Включить',
       disable: '⛔ Выключить',
       baseButton: (n: number) => `⭐ Приз: ${n}`,
@@ -993,6 +997,11 @@ export const ru = {
       reducedButton: (n: number) => `📉 Уменьшенный приз: ${n}⭐`,
       askMinVotes: 'Если за батл наберётся меньше скольки платных голосов, приз будет уменьшенным? Например <code>300</code>. <code>0</code> — выключить.',
       askReduced: 'Какой приз, если платных голосов мало? Например <code>150</code>.',
+      stepButton: (p: { votes: number; stars: number }) => (p.votes > 0 ? `🪜 Ступеньки: +${p.stars}⭐ за каждые ${p.votes} голосов` : '🪜 Ступеньки: выкл (рост за каждый голос)'),
+      stepStarsButton: (n: number) => `🪜 Шаг приза: +${n}⭐`,
+      askStepVotes: 'Через сколько платных голосов приз поднимается на ступеньку? Например <code>200</code>. <code>0</code> — выключить ступеньки (тогда рост за каждый голос).',
+      askStepStars: 'На сколько звёзд растёт приз за ступеньку? Например <code>50</code>.',
+      stepRule: (p: { threshold: number; votes: number; stars: number }) => `\n🪜 После <b>${p.threshold}</b> голосов каждые <b>${p.votes}</b> платных голосов — <b>+${p.stars}⭐</b> к призу.`,
       minRule: (p: { minVotes: number; reduced: number }) => `\n📉 Меньше <b>${p.minVotes}</b> платных голосов за батл — приз <b>${p.reduced}⭐</b>.`,
       askBase: 'Пришли начальный приз в звёздах, например <code>300</code>.',
       askThreshold: 'После скольких платных голосов приз начинает расти? Например <code>600</code>.',

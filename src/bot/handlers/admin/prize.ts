@@ -7,7 +7,7 @@ import { answer, respond } from '../../helpers.js';
 import { button, inline } from '../../keyboards.js';
 import { adminUserId } from './shared.js';
 
-type PrizeInput = 'prize_base' | 'prize_threshold' | 'prize_rate' | 'prize_min' | 'prize_reduced';
+type PrizeInput = 'prize_base' | 'prize_threshold' | 'prize_rate' | 'prize_min' | 'prize_reduced' | 'prize_step_votes' | 'prize_step_stars';
 
 /** "💰 Prize fund": the growing prize rules and where the current battle stands. */
 export async function showPrize(ctx: BotContext): Promise<void> {
@@ -22,15 +22,21 @@ export async function showPrize(ctx: BotContext): Promise<void> {
     base: settings.prizeBase,
     threshold: settings.prizeThreshold,
     perVote,
-    current: battle && state ? p.current({ battle: escapeHtml(battle.title), paid: state.paidVotes, stars: state.stars, left: state.left, ...(state.full !== undefined ? { full: state.full } : {}) }) : null,
-    ...(settings.prizeMinVotes > 0 ? { extra: p.minRule({ minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }) } : {}),
+    current: battle && state ? p.current({ battle: escapeHtml(battle.title), paid: state.paidVotes, stars: state.stars, left: state.left, ...(state.full !== undefined ? { full: state.full } : {}), ...(state.next !== undefined ? { next: state.next } : {}) }) : null,
+    steps: settings.prizeStepVotes > 0,
+    extra:
+      (settings.prizeStepVotes > 0 ? p.stepRule({ threshold: settings.prizeThreshold, votes: settings.prizeStepVotes, stars: settings.prizeStepStars }) : '') +
+      (settings.prizeMinVotes > 0 ? p.minRule({ minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }) : ''),
   });
   await respond(ctx, text, {
     keyboard: inline([
       [button(settings.prizeEnabled ? p.disable : p.enable, 'a:pz:tog')],
       [button(p.baseButton(settings.prizeBase), 'a:pz:in:prize_base')],
       [button(p.thresholdButton(settings.prizeThreshold), 'a:pz:in:prize_threshold')],
-      [button(p.rateButton(perVote), 'a:pz:in:prize_rate')],
+      [button(p.stepButton({ votes: settings.prizeStepVotes, stars: settings.prizeStepStars }), 'a:pz:in:prize_step_votes')],
+      ...(settings.prizeStepVotes > 0
+        ? [[button(p.stepStarsButton(settings.prizeStepStars), 'a:pz:in:prize_step_stars')]]
+        : [[button(p.rateButton(perVote), 'a:pz:in:prize_rate')]]),
       [button(p.minVotesButton(settings.prizeMinVotes), 'a:pz:in:prize_min')],
       ...(settings.prizeMinVotes > 0 ? [[button(p.reducedButton(settings.prizeReduced), 'a:pz:in:prize_reduced')]] : []),
       [button(ctx.locale.common.back, 'a:bt')],
@@ -51,7 +57,11 @@ export async function handlePrizeInput(ctx: BotContext, action: PrizeInput, text
           ? { prizeMinVotes: value }
           : action === 'prize_reduced'
             ? { prizeReduced: value }
-            : { prizePerHundred: Math.round(value * 100) };
+            : action === 'prize_step_votes'
+              ? { prizeStepVotes: value }
+              : action === 'prize_step_stars'
+                ? { prizeStepStars: value }
+                : { prizePerHundred: Math.round(value * 100) };
   try {
     if (!Number.isFinite(value) || value < 0) throw new RangeError('Invalid prize value');
     await ctx.deps.services.settings.update(patch, adminUserId(ctx));
@@ -80,12 +90,12 @@ export function registerPrizeHandlers(admin: Composer<BotContext>): void {
     await showPrize(ctx);
   });
 
-  admin.action(/^a:pz:in:(prize_base|prize_threshold|prize_rate|prize_min|prize_reduced)$/, async (ctx) => {
+  admin.action(/^a:pz:in:(prize_base|prize_threshold|prize_rate|prize_min|prize_reduced|prize_step_votes|prize_step_stars)$/, async (ctx) => {
     const action = (ctx as BotContext & { match?: RegExpExecArray }).match![1] as PrizeInput;
     const p = ctx.locale.admin.prize;
     setState(ctx, { kind: 'admin_input', action });
     await answer(ctx);
-    const asks: Record<PrizeInput, string> = { prize_base: p.askBase, prize_threshold: p.askThreshold, prize_rate: p.askRate, prize_min: p.askMinVotes, prize_reduced: p.askReduced };
+    const asks: Record<PrizeInput, string> = { prize_base: p.askBase, prize_threshold: p.askThreshold, prize_rate: p.askRate, prize_min: p.askMinVotes, prize_reduced: p.askReduced, prize_step_votes: p.askStepVotes, prize_step_stars: p.askStepStars };
     const ask = asks[action];
     await respond(ctx, ask, { keyboard: inline([[button(ctx.locale.common.cancel, 'a:pz')]]), forceNew: true });
   });

@@ -8,6 +8,9 @@ export interface PrizeRules {
   /** With fewer paid votes than this the prize is `reduced` (0 = no such rule). */
   minVotes: number;
   reduced: number;
+  /** Growth in steps: every `stepVotes` paid votes after the threshold add `stepStars` (0 = per vote). */
+  stepVotes: number;
+  stepStars: number;
 }
 
 export interface PrizeState {
@@ -18,13 +21,26 @@ export interface PrizeState {
   paidVotes: number;
   /** Set while the prize is reduced: the full prize the battle gets at `minVotes` paid votes. */
   full?: number;
+  /** With steps: the prize after the next step (reached in `left` paid votes). */
+  next?: number;
 }
 
 export function prizeRules(
-  settings: Pick<BotSettings, 'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced'>,
+  settings: Pick<
+    BotSettings,
+    'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced' | 'prizeStepVotes' | 'prizeStepStars'
+  >,
 ): PrizeRules | null {
   return settings.prizeEnabled
-    ? { base: settings.prizeBase, threshold: settings.prizeThreshold, perHundred: settings.prizePerHundred, minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }
+    ? {
+        base: settings.prizeBase,
+        threshold: settings.prizeThreshold,
+        perHundred: settings.prizePerHundred,
+        minVotes: settings.prizeMinVotes,
+        reduced: settings.prizeReduced,
+        stepVotes: settings.prizeStepVotes,
+        stepStars: settings.prizeStepStars,
+      }
     : null;
 }
 
@@ -35,6 +51,13 @@ export function prizeRules(
 export function prizeFor(paidVotes: number, rules: PrizeRules): PrizeState {
   if (rules.minVotes > 0 && paidVotes < rules.minVotes) {
     return { stars: rules.reduced, left: rules.minVotes - paidVotes, paidVotes, full: prizeFor(rules.minVotes, rules).stars };
+  }
+  // Steps: 300 votes → 300⭐, 500 → 350⭐, 700 → 400⭐ … ("+50⭐ for every 200 paid votes").
+  if (rules.stepVotes > 0) {
+    const steps = paidVotes >= rules.threshold ? Math.floor((paidVotes - rules.threshold) / rules.stepVotes) : -1;
+    const stars = rules.base + Math.max(0, steps) * rules.stepStars;
+    const nextAt = rules.threshold + (steps + 1) * rules.stepVotes;
+    return { stars, left: nextAt - paidVotes, paidVotes, next: rules.base + (steps + 1) * rules.stepStars };
   }
   const over = Math.max(0, paidVotes - rules.threshold);
   return { stars: rules.base + Math.floor((over * rules.perHundred) / 100), left: Math.max(0, rules.threshold - paidVotes), paidVotes };

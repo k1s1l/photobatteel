@@ -384,6 +384,9 @@ model BotSettings {
   /// With fewer paid votes than this in a battle the prize is `prizeReduced` instead (0 = off)
   prizeMinVotes      Int      @default(0)
   prizeReduced       Int      @default(150)
+  /// Prize steps after the threshold: every `prizeStepVotes` paid votes add `prizeStepStars` (0 = grows per vote instead)
+  prizeStepVotes     Int      @default(0)
+  prizeStepStars     Int      @default(50)
   updatedById        Int?
   updatedAt          DateTime @updatedAt
 }
