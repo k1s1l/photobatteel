@@ -1,0 +1,48 @@
+# Render Blueprint: New → Blueprint → pick this repository → fill in the secret values → Apply.
+# The bot runs on a paid Starter instance (a Free web service sleeps and the bot would stop answering).
+# PostgreSQL is external (e.g. a free Neon database): paste its connection string into DATABASE_URL.
+services:
+  - type: web
+    name: photobattle-bot
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: CHANNEL_ID
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: MONOBANK_TOKEN
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: photobattle-redis
+          property: connectionString
+      - key: BOT_MODE
+        value: polling
+      - key: APP_ROLE
+        value: all
+      - key: NODE_ENV
+        value: production
+      - key: DEFAULT_LANGUAGE
+        value: uk
+      - key: TIMEZONE
+        value: Europe/Kyiv
+      - key: CARD_CURRENCY
+        value: UAH
+
+  - type: keyvalue
+    name: photobattle-redis
+    plan: free
+    region: frankfurt
+    # BullMQ needs keys to be kept, never evicted.
+    maxmemoryPolicy: noeviction
+    # Reachable only from services in this Render account.
+    ipAllowList: []
