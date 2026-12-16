@@ -102,12 +102,50 @@ async function sendPreview(ctx: BotContext, key: TemplateKey, template: string, 
   }
 }
 
+/** The first premium emoji used in any of the admin's designs, as an HTML tag. */
+function premiumEmojiSample(settings: Awaited<ReturnType<BotContext['deps']['services']['settings']['get']>>): string | null {
+  const designs = [
+    ...TEMPLATE_KEYS.map((key) => settings[TEMPLATE_FIELDS[key]]),
+    ...Object.values(stageTemplates(settings)),
+    settings.finalSpotAdTemplate,
+  ].filter((value): value is string => typeof value === 'string');
+  for (const html of designs) {
+    const match = /<tg-emoji emoji-id="\d+">[^<]*<\/tg-emoji>/.exec(html);
+    if (match) return match[0];
+  }
+  return null;
+}
+
+/** Sends a test post with premium emoji to the channel, checks what Telegram kept, deletes it. */
+async function testPremiumEmoji(ctx: BotContext): Promise<void> {
+  const p = ctx.locale.admin.premiumEmoji;
+  const { settings, channel } = { settings: ctx.deps.services.settings, channel: ctx.deps.channel };
+  const sample = premiumEmojiSample(await settings.get());
+  const back = { reply_markup: inline([[button(ctx.locale.common.back, 'a:tpl')]]) };
+  if (!sample) {
+    await ctx.reply(p.noSample, back);
+    return;
+  }
+  let works = false;
+  let reason = '';
+  try {
+    const sent = await ctx.telegram.sendMessage(channel.id, `${sample} ${p.testText}`, { parse_mode: 'HTML' });
+    works = (sent.entities ?? []).some((entity) => entity.type === 'custom_emoji');
+    await ctx.telegram.deleteMessage(channel.id, sent.message_id).catch(() => undefined);
+  } catch (error) {
+    reason = classifyTelegramError(error).description;
+  }
+  await settings.update({ premiumEmoji: works }, adminUserId(ctx));
+  await ctx.reply(works ? p.works : p.notWorking(escapeHtml(truncate(reason || p.replaced, 200))), { parse_mode: 'HTML', ...back });
+}
+
 async function showMenu(ctx: BotContext): Promise<void> {
   const settings = await ctx.deps.services.settings.get();
   const names = ctx.locale.admin.templateNames;
   await respond(ctx, ctx.locale.admin.designMenu, {
     keyboard: inline([
       [button(settings.buttonsOnPost ? ctx.locale.admin.buttonsOnPostOn : ctx.locale.admin.buttonsOnPostOff, 'a:tpl:bop')],
+      [button(settings.premiumEmoji ? ctx.locale.admin.premiumEmoji.on : ctx.locale.admin.premiumEmoji.off, 'a:tpl:pe')],
       ...TEMPLATE_KEYS.map((key) => [button(`${settings[TEMPLATE_FIELDS[key]] ? '✏️ ' : ''}${names[key]}`, `a:tpl:k:${key}`)]),
       [button(ctx.locale.admin.buttons.panel, PANEL)],
     ]),
@@ -191,6 +229,13 @@ export function registerDesignHandlers(admin: Composer<BotContext>): void {
     await settings.update({ buttonsOnPost: !current.buttonsOnPost }, adminUserId(ctx));
     await answer(ctx, current.buttonsOnPost ? ctx.locale.admin.buttonsOnPostOffHint : ctx.locale.admin.buttonsOnPostOnHint, true);
     await showMenu(ctx);
+  });
+
+  // ⭐ Checks in the channel whether Telegram lets the bot post premium emoji (a Fragment username
+  // assigned to the bot): a short test post is sent and deleted at once.
+  admin.action('a:tpl:pe', async (ctx) => {
+    await answer(ctx);
+    await testPremiumEmoji(ctx);
   });
 
   admin.action(/^a:tpl:k:(\w+)$/, async (ctx) => {

@@ -704,3 +704,19 @@ describe('bot: admin', () => {
     expect(texts('sendMessage').at(-1)).toContain('доступ к Photo Battle ограничен');
   });
 });
+
+describe('bot: premium emoji check', () => {
+  it('asks for a design first, then tests in the channel and remembers the result', async () => {
+    await press(ADMIN_TG_ID, 'a:tpl:pe');
+    expect(texts('sendMessage').at(-1)).toContain('загрузи хотя бы один макет');
+
+    await ctx.services.settings.update({ duelTemplate: '<tg-emoji emoji-id="77">🔥</tg-emoji> ПАРА' }, null);
+    await press(ADMIN_TG_ID, 'a:tpl:pe');
+    const test = api.find((c) => c.method === 'sendMessage' && c.payload.chat_id === CHANNEL.id)!;
+    expect(String(test.payload.text)).toContain('<tg-emoji emoji-id="77">');
+    expect(api.some((c) => c.method === 'deleteMessage' && c.payload.chat_id === CHANNEL.id)).toBe(true);
+    // The fake Telegram returns no custom emoji entities: not allowed yet.
+    expect(texts('sendMessage').at(-1)).toContain('Пока не работают');
+    expect((await ctx.services.settings.get()).premiumEmoji).toBe(false);
+  });
+});

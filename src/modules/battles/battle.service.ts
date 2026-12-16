@@ -590,9 +590,9 @@ export class BattleService {
       }
     }
     if (buttonsMessageId === null) {
-      // A bot cannot show premium emoji in a channel: Telegram either refuses them or quietly
-      // turns them into hearts. Such a text above the buttons is left empty instead.
-      const text = buttonsText.includes('<tg-emoji') && !challenge ? EMPTY_TEXT : buttonsText;
+      // Without a Fragment username a bot cannot show premium emoji in a channel: Telegram either
+      // refuses them or quietly turns them into hearts. Such a text above the buttons is left empty.
+      const text = buttonsText.includes('<tg-emoji') && !challenge && !settings.premiumEmoji ? EMPTY_TEXT : buttonsText;
       stacked = challenge || isNarrowText(text);
       const buttonsOptions = { parseMode: 'HTML' as const, replyMarkup: keyboardFor(stacked), replyToMessageId: post.messageId };
       try {

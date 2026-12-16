@@ -1,0 +1,1 @@
+ALTER TABLE "BotSettings" ADD COLUMN "premiumEmoji" BOOLEAN NOT NULL DEFAULT false;

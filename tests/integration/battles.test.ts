@@ -814,6 +814,18 @@ describe('templates, final duration and reminders', () => {
     expect(JSON.stringify(toChannel('sendMessage').at(-1)!.args[1])).toContain('d:');
   });
 
+  it('keeps premium emoji above the buttons once the bot is allowed to use them (Fragment username)', async () => {
+    const admin = await createAdmin(ctx);
+    await ctx.services.settings.update({ buttonsTemplate: '<tg-emoji emoji-id="5">❤</tg-emoji> РАУНД', premiumEmoji: true }, admin.id);
+    const battle = await openBattle(ctx);
+    await entries(2);
+    await startBattle(ctx, battle.id);
+    await preparePendingDuels(ctx);
+    const duel = await ctx.prisma.duel.findFirstOrThrow();
+    await ctx.services.battles.linkChannelPost({ messageId: 704, fileUniqueIds: [duel.preparedFileUniqueId!] });
+    expect(String(toChannel('sendMessage').at(-1)!.args[0])).toBe('<tg-emoji emoji-id="5">❤</tg-emoji> РАУНД');
+  });
+
   it('still sends the buttons when Telegram refuses the empty-looking text', async () => {
     const admin = await createAdmin(ctx);
     await ctx.services.settings.update({ buttonsTemplate: '<tg-emoji emoji-id="5">❤</tg-emoji> РАУНД' }, admin.id);
