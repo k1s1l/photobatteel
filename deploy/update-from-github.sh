@@ -27,6 +27,10 @@ if [ ! -s "$TOKEN_FILE" ]; then
   printf '%s' "$TOKEN" > "$TOKEN_FILE"
 fi
 
+if ! command -v unzip >/dev/null || ! command -v curl >/dev/null; then
+  apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq unzip curl
+fi
+
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 echo "== Downloading $REPO ($BRANCH) =="
