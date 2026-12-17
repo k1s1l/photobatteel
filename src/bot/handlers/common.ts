@@ -7,6 +7,7 @@ import { button, inline, mainMenu, NOOP } from '../keyboards.js';
 import { currentUser } from '../context.js';
 import { buyFinalSpot } from './final-spots.js';
 import { showDuelSides, showVotesMenu } from './payments.js';
+import { showReferrals } from './referrals.js';
 
 export async function showMainMenu(ctx: BotContext, text: string): Promise<void> {
   await ctx.reply(text, { parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...mainMenu(ctx.locale, ctx.isAdmin) });
@@ -24,6 +25,8 @@ export function registerCommonHandlers(bot: Telegraf<BotContext>): void {
     // Links for channel posts: t.me/<bot>?start=final — buy a place in the final; ?start=votes — buy votes.
     if (ctx.payload === 'final') await buyFinalSpot(ctx);
     if (ctx.payload === 'votes') await showVotesMenu(ctx);
+    // ?start=friends — the user's own invite link (for a channel post about inviting friends).
+    if (ctx.payload === 'friends') await showReferrals(ctx);
   });
 
   bot.command('menu', async (ctx) => {
