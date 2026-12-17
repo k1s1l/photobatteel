@@ -98,7 +98,9 @@ echo "== 5/6 Building and starting the bot (a few minutes the first time) =="
 docker compose -p "$NAME" up -d --build bot
 
 echo "== 6/6 Daily database copies =="
-install -m 0755 "$HERE/backup-all.sh" /opt/bots/backup-all.sh
+BACKUP_SRC="$HERE/backup-all.sh"
+[ -f "$BACKUP_SRC" ] || BACKUP_SRC="$DIR/deploy/backup-all.sh"
+install -m 0755 "$BACKUP_SRC" /opt/bots/backup-all.sh
 ( crontab -l 2>/dev/null | grep -v '/opt/bots/backup-all.sh' ; echo "15 4 * * * /opt/bots/backup-all.sh >> /var/log/bots-backup.log 2>&1" ) | crontab -
 echo "Copies: every day at 04:15 into /opt/backups/<bot>/, kept 30 days, and sent to the first admin in Telegram."
 
