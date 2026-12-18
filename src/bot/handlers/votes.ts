@@ -7,6 +7,8 @@ import { currentUser, type BotContext } from '../context.js';
 import { answer, matchInt, matchString, stripHtml } from '../helpers.js';
 
 const VOTE_LOCK_MS = 3_000;
+/** Someone who never opened the bot is sent there after a vote at most this often. */
+const OPEN_BOT_AGAIN_MS = 30 * 24 * 60 * 60_000;
 
 /** Buttons under duel posts in the channel. */
 export function registerVoteHandlers(bot: Telegraf<BotContext>): void {
@@ -22,6 +24,16 @@ export function registerVoteHandlers(bot: Telegraf<BotContext>): void {
       if (!result) return answer(ctx, ctx.locale.common.busy);
       // A friend who came through an invite link counts once they vote.
       if (result.side) await ctx.deps.services.referrals.countVote(user.id);
+      // The bot cannot write to people who never opened it, so they miss new battles and broadcasts.
+      // After such a vote Telegram opens the bot once; pressing Start makes them reachable.
+      if (result.side && user.botBlockedAt && (await ctx.deps.locks.acquire(`open-bot:${user.id}`, OPEN_BOT_AGAIN_MS))) {
+        try {
+          await ctx.answerCbQuery(undefined, { url: `https://t.me/${ctx.botInfo.username}?start=voted` });
+          return;
+        } catch {
+          // Falls through to the usual "vote counted" notice.
+        }
+      }
       await answer(ctx, result.side ? ctx.locale.duel.voted(sideNumber(result.side)) : ctx.locale.duel.withdrawn);
     } catch (error) {
       if (!isDomainError(error)) throw error;
