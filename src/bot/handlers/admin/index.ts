@@ -1,4 +1,5 @@
 import { handlePrizeInput, registerPrizeHandlers } from './prize.js';
+import { handlePresetNameInput, registerPresetHandlers } from './presets.js';
 import { Composer, type Telegraf } from 'telegraf';
 import { allTranslations } from '../../../i18n/index.js';
 import { isDomainError } from '../../../lib/errors.js';
@@ -78,6 +79,7 @@ async function adminInputRouter(ctx: BotContext, next: () => Promise<void>): Pro
   if (state.kind === 'admin_votes') return handleVotesInput(ctx, state.duelId, state.side, text);
   if (state.kind !== 'admin_input') return next();
   if (state.action === 'transfer_details') return handleTransferDetailsInput(ctx, text);
+  if (state.action === 'preset_name') return handlePresetNameInput(ctx, text);
   if (state.action === 'prize_base' || state.action === 'prize_threshold' || state.action === 'prize_rate' || state.action === 'prize_min' || state.action === 'prize_reduced' || state.action === 'prize_step_votes' || state.action === 'prize_step_stars') return handlePrizeInput(ctx, state.action, text);
   if (state.action === 'final_spot_price') return handleFinalSpotPriceInput(ctx, text);
   if (state.action === 'final_spot_price_card') return handleFinalSpotCardPriceInput(ctx, text);
@@ -169,6 +171,7 @@ export function registerAdminHandlers(bot: Telegraf<BotContext>): void {
   registerFinalSpotAdminHandlers(admin);
   registerAdminManagementHandlers(admin);
   registerPrizeHandlers(admin);
+  registerPresetHandlers(admin);
 
   const prompts = {
     delete: (ctx: BotContext) => ctx.locale.admin.askPhotoIdDelete,

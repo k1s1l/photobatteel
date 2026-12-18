@@ -237,9 +237,12 @@ describe('bot: voting under duel posts', () => {
   it('counts a free vote from a channel subscriber and lets them switch', async () => {
     const duel = await runningDuel();
     await press(70, `d:${duel.id}:0:a`, { id: CHANNEL.id, type: 'channel' });
-    expect(answers().at(-1)).toContain('Голос за работу 1 учтён');
+    // The first vote from someone who never opened the bot sends them to it once.
+    expect(api.filter((c) => c.method === 'answerCallbackQuery').at(-1)!.payload.url).toBe('https://t.me/photobattle_bot?start=voted');
     await press(70, `d:${duel.id}:0:b`, { id: CHANNEL.id, type: 'channel' });
     expect(await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).toMatchObject({ votesA: 0, votesB: 1 });
+    await press(70, `d:${duel.id}:0:a`, { id: CHANNEL.id, type: 'channel' });
+    expect(answers().at(-1)).toContain('Голос за работу 1 учтён');
   });
 
   it('asks non-subscribers to subscribe', async () => {

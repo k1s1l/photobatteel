@@ -992,6 +992,33 @@ export const ru = {
       `🔎 <b>Проверь перевод</b> #${p.id}\nКод: <code>${p.code}</code>\nСумма: ${p.amount}\n${p.spot ? '🎟 Место в финале' : `Голосов: ${p.votes}`}\nПокупатель: ${p.buyer}\n\nДеньги пришли? ✅ — ${p.spot ? 'дать место' : 'начислить голоса'}, ❌ — отклонить.`,
     transferApproved: (id: number) => `✅ Перевод #${id} подтверждён, голоса начислены.`,
     transferDeclined: (id: number) => `❌ Перевод #${id} отклонён.`,
+    presets: {
+      button: '📂 Шаблоны батла (300⭐ / 150⭐ …)',
+      title:
+        '<b>📂 Шаблоны батла</b>\n\n' +
+        'Шаблон запоминает приз, продажу голосов и мест в финале и оформление постов. Настрой всё один раз (например, для батла на 300⭐), сохрани как шаблон — ' +
+        'и перед следующим батлом просто нажми на нужный шаблон.',
+      empty: '\n\nШаблонов пока нет.',
+      saveButton: '💾 Сохранить текущие настройки как шаблон',
+      askName: 'Как назвать шаблон? Например: <code>Батл 300⭐</code> или <code>Батл 150⭐ без доп. голосов</code>.',
+      invalidName: 'Название — от 1 до 40 символов. Пришли ещё раз.',
+      tooMany: 'Шаблонов уже 10 — удали ненужный, чтобы сохранить новый.',
+      saved: (name: string) => `💾 Шаблон «${name}» сохранён.`,
+      screen: (p: { name: string; prize: string; paid: boolean; spots: boolean; designs: number }) =>
+        `<b>📂 ${p.name}</b>\n\n` +
+        `💰 Приз: ${p.prize}\n` +
+        `⭐ Продажа голосов: ${p.paid ? 'вкл' : 'выкл'}\n` +
+        `🎟 Места в финале: ${p.spots ? 'продаются' : 'не продаются'}\n` +
+        `🎨 Своих оформлений: ${p.designs}`,
+      prizeOff: 'не показывается',
+      prizeFixed: (stars: number) => `${stars}⭐`,
+      prizeLadder: (p: { base: number; min: number; reduced: number }) => `${p.base}⭐ (меньше ${p.min} платных голосов — ${p.reduced}⭐)`,
+      applyButton: '✅ Применить к батлу',
+      overwriteButton: '♻️ Записать сюда текущие настройки',
+      deleteButton: '🗑 Удалить шаблон',
+      applied: (name: string) => `✅ Применён шаблон «${name}». Приз, продажа голосов и оформление постов — как в шаблоне.`,
+      deleted: '🗑 Шаблон удалён.',
+    },
     prize: {
       button: '💰 Призовой фонд',
       screen: (p: { enabled: boolean; base: number; threshold: number; perVote: string; current: string | null; extra?: string; steps?: boolean }) =>

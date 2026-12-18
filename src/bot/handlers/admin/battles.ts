@@ -61,6 +61,7 @@ async function showBattles(ctx: BotContext): Promise<void> {
     rows.push([button(a.startTimeButton, `a:bt:st:${current.id}`)]);
   }
   if (current) rows.push([button(a.finalSizeButton(current.finalSize), `a:bt:fs:${current.id}`)]);
+  rows.push([button(a.presets.button, 'a:ps')]);
   rows.push([button(a.prize.button, 'a:pz')]);
   rows.push([button(a.endReminderButton((await ctx.deps.services.settings.get()).endReminderMinutes), 'a:bt:rem')]);
   rows.push([button(a.byeGoalButton((await ctx.deps.services.settings.get()).byeGoal), 'a:bt:bg')]);
