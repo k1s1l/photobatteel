@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Daily copy of every bot's database in /opt/bots/*:
-#   - saved on the server in /opt/backups/<bot>/<bot>-YYYY-MM-DD_HHMM.dump (kept 30 days);
+#   - saved on the server in /opt/backups/<bot>/<bot>-YYYY-MM-DD_HHMM.dump (kept 365 days);
 #   - sent as a file to the bot's first admin in Telegram, so a copy survives even if the
 #     server is lost (Telegram accepts files from bots up to 50 MB; bigger copies stay on the server).
 # Restore a copy:  bash install-bot.sh NAME archive.zip  with the copy placed next to it as NAME.dump
 set -uo pipefail
 
-KEEP_DAYS=30
+KEEP_DAYS=365
 TELEGRAM_LIMIT=$((49 * 1024 * 1024))
 
 for DIR in /opt/bots/*/; do

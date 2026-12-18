@@ -102,7 +102,7 @@ BACKUP_SRC="$HERE/backup-all.sh"
 [ -f "$BACKUP_SRC" ] || BACKUP_SRC="$DIR/deploy/backup-all.sh"
 install -m 0755 "$BACKUP_SRC" /opt/bots/backup-all.sh
 ( { crontab -l 2>/dev/null || true; } | { grep -v '/opt/bots/backup-all.sh' || true; } ; echo "15 4 * * * /opt/bots/backup-all.sh >> /var/log/bots-backup.log 2>&1" ) | crontab -
-echo "Copies: every day at 04:15 into /opt/backups/<bot>/, kept 30 days, and sent to the first admin in Telegram."
+echo "Copies: every day at 04:15 into /opt/backups/<bot>/, kept 365 days, and sent to the first admin in Telegram."
 
 sleep 15
 docker compose -p "$NAME" ps
