@@ -45,6 +45,10 @@ export class TelegrafGateway implements TelegramGateway {
     return messages.map((message) => message.message_id);
   }
 
+  async memberCount(chatId: ChatId): Promise<number> {
+    return this.telegram.getChatMembersCount(chatId);
+  }
+
   async isChatMember(chatId: ChatId, userId: number): Promise<boolean> {
     const member = await this.telegram.getChatMember(chatId, userId);
     if (MEMBER_STATUSES.has(member.status)) return true;
