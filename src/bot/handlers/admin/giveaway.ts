@@ -1,0 +1,185 @@
+import type { Composer } from 'telegraf';
+import type { Giveaway } from '../../../generated/prisma/client.js';
+import { isDomainError } from '../../../lib/errors.js';
+import { displayName, escapeHtml, formatDateTime } from '../../../lib/format.js';
+import { MAX_PRIZE_LENGTH, MAX_SUBSCRIBER_GOAL } from '../../../modules/giveaways/giveaway.service.js';
+import type { BotContext } from '../../context.js';
+import { getState, setState } from '../../context.js';
+import { answer, matchInt, respond } from '../../helpers.js';
+import { button, inline } from '../../keyboards.js';
+import { PANEL } from './keyboards.js';
+import { adminUserId } from './shared.js';
+
+/** Admin screen: start a giveaway, watch it, draw the winner. */
+export async function showGiveawayAdmin(ctx: BotContext, notice?: string): Promise<void> {
+  const g = ctx.locale.giveaway.admin;
+  const { giveaways } = ctx.deps.services;
+  const giveaway = await giveaways.latest();
+  const head = notice ? `${notice}\n\n` : '';
+  const panel = [button(ctx.locale.admin.buttons.panel, PANEL)];
+
+  if (!giveaway) {
+    await respond(ctx, `${head}${g.title}\n\n${g.none}`, { keyboard: inline([[button(g.newButton, 'a:gw:new')], panel]) });
+    return;
+  }
+  if (giveaway.status === 'DRAWN') return showDrawn(ctx, giveaway, notice);
+
+  const stats = await giveaways.stats(giveaway);
+  await respond(
+    ctx,
+    head +
+      g.active({
+        prize: escapeHtml(giveaway.prize),
+        need: giveaway.friendsNeeded,
+        goal: giveaway.subscriberGoal,
+        subscribers: stats.subscribers,
+        entrants: stats.entrants,
+        inviters: stats.inviters,
+        started: formatDateTime(giveaway.createdAt, ctx.deps.env.TIMEZONE, ctx.locale.intl),
+      }),
+    {
+      keyboard: inline([
+        [button(g.drawButton, `a:gw:d:${giveaway.id}`)],
+        [button(g.refreshButton, 'a:gw')],
+        [button(g.cancelButton, `a:gw:x:${giveaway.id}`)],
+        panel,
+      ]),
+    },
+  );
+}
+
+async function showDrawn(ctx: BotContext, giveaway: Giveaway, notice?: string): Promise<void> {
+  const g = ctx.locale.giveaway.admin;
+  const winner = giveaway.winnerId ? await ctx.deps.services.users.findById(giveaway.winnerId) : null;
+  const name = winner
+    ? `<a href="tg://user?id=${winner.telegramId}">${escapeHtml(displayName(winner))}</a>` + (winner.username ? ` (@${escapeHtml(winner.username)})` : '') + ` · ID ${winner.telegramId}`
+    : '—';
+  const stats = await ctx.deps.services.giveaways.stats(giveaway);
+  await respond(ctx, (notice ? `${notice}\n\n` : '') + g.drawn({ prize: escapeHtml(giveaway.prize), winner: name, friends: giveaway.friendsNeeded, entrants: stats.entrants }), {
+    keyboard: inline([
+      [button(g.announceButton, `a:gw:an:${giveaway.id}`)],
+      [button(g.rerollButton, `a:gw:dy:${giveaway.id}`)],
+      [button(g.newButton, 'a:gw:new')],
+      [button(ctx.locale.admin.buttons.panel, PANEL)],
+    ]),
+  });
+}
+
+export async function handleGiveawayInput(ctx: BotContext, action: 'giveaway_prize' | 'giveaway_goal', text: string): Promise<void> {
+  const g = ctx.locale.giveaway.admin;
+  const cancel = inline([[button(ctx.locale.common.cancel, 'a:gw')]]);
+  if (action === 'giveaway_prize') {
+    const prize = text.replace(/\s+/g, ' ').trim();
+    if (prize.length === 0 || prize.length > MAX_PRIZE_LENGTH) {
+      await ctx.reply(g.invalidPrize, { reply_markup: cancel });
+      return;
+    }
+    setState(ctx, { kind: 'admin_input', action: 'giveaway_goal', prize });
+    await ctx.reply(g.askGoal, { parse_mode: 'HTML', reply_markup: cancel });
+    return;
+  }
+  const state = getState(ctx);
+  const prize = state?.kind === 'admin_input' ? state.prize : undefined;
+  if (!prize) {
+    setState(ctx, undefined);
+    return showGiveawayAdmin(ctx);
+  }
+  const value = Number(text.replace(/\s/g, ''));
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_SUBSCRIBER_GOAL) {
+    await ctx.reply(g.invalidGoal, { reply_markup: cancel });
+    return;
+  }
+  const goal = value === 0 ? null : value;
+  setState(ctx, { kind: 'giveaway_confirm', prize, goal });
+  await ctx.reply(g.preview({ prize: escapeHtml(prize), goal }), {
+    parse_mode: 'HTML',
+    reply_markup: inline([[button(g.launchButton, 'a:gw:go')], [button(ctx.locale.common.cancel, 'a:gw')]]),
+  });
+}
+
+export function registerGiveawayAdminHandlers(admin: Composer<BotContext>): void {
+  admin.action('a:gw', async (ctx) => {
+    setState(ctx, undefined);
+    await answer(ctx);
+    await showGiveawayAdmin(ctx);
+  });
+
+  admin.action('a:gw:new', async (ctx) => {
+    if (await ctx.deps.services.giveaways.active()) {
+      await answer(ctx, ctx.locale.giveaway.admin.alreadyActive, true);
+      return showGiveawayAdmin(ctx);
+    }
+    await answer(ctx);
+    setState(ctx, { kind: 'admin_input', action: 'giveaway_prize' });
+    await respond(ctx, ctx.locale.giveaway.admin.askPrize, { keyboard: inline([[button(ctx.locale.common.cancel, 'a:gw')]]), forceNew: true });
+  });
+
+  admin.action('a:gw:go', async (ctx) => {
+    const state = getState(ctx);
+    if (state?.kind !== 'giveaway_confirm') {
+      await answer(ctx, ctx.locale.common.alreadyProcessed);
+      return showGiveawayAdmin(ctx);
+    }
+    setState(ctx, undefined);
+    try {
+      await ctx.deps.services.giveaways.create({ prize: state.prize, goal: state.goal }, adminUserId(ctx));
+    } catch (error) {
+      if (isDomainError(error)) {
+        await answer(ctx, ctx.locale.giveaway.admin.alreadyActive, true);
+        return showGiveawayAdmin(ctx);
+      }
+      throw error;
+    }
+    await answer(ctx);
+    await showGiveawayAdmin(ctx);
+  });
+
+  admin.action(/^a:gw:d:(\d+)$/, async (ctx) => {
+    const giveaway = await ctx.deps.services.giveaways.get(matchInt(ctx));
+    if (giveaway?.status !== 'ACTIVE') {
+      await answer(ctx, ctx.locale.common.alreadyProcessed);
+      return showGiveawayAdmin(ctx);
+    }
+    const stats = await ctx.deps.services.giveaways.stats(giveaway);
+    const goalReached = !giveaway.subscriberGoal || (stats.subscribers !== null && stats.subscribers >= giveaway.subscriberGoal);
+    await answer(ctx);
+    await respond(ctx, ctx.locale.giveaway.admin.confirmDraw({ entrants: stats.entrants, goalReached }), {
+      keyboard: inline([[button(ctx.locale.common.yes, `a:gw:dy:${giveaway.id}`), button(ctx.locale.common.no, 'a:gw')]]),
+    });
+  });
+
+  admin.action(/^a:gw:dy:(\d+)$/, async (ctx) => {
+    let result;
+    try {
+      result = await ctx.deps.services.giveaways.draw(matchInt(ctx), adminUserId(ctx));
+    } catch (error) {
+      if (!isDomainError(error)) throw error;
+      await answer(ctx, ctx.locale.common.alreadyProcessed);
+      return showGiveawayAdmin(ctx);
+    }
+    if (!result) {
+      await answer(ctx, ctx.locale.giveaway.admin.nobody, true);
+      return showGiveawayAdmin(ctx);
+    }
+    await answer(ctx);
+    await showDrawn(ctx, result.giveaway);
+  });
+
+  admin.action(/^a:gw:an:(\d+)$/, async (ctx) => {
+    const done = await ctx.deps.services.giveaways.announce(matchInt(ctx));
+    await answer(ctx, done ? ctx.locale.giveaway.admin.announced : ctx.locale.common.alreadyProcessed);
+  });
+
+  admin.action(/^a:gw:x:(\d+)$/, async (ctx) => {
+    await answer(ctx);
+    await respond(ctx, ctx.locale.giveaway.admin.confirmCancel, {
+      keyboard: inline([[button(ctx.locale.common.yes, `a:gw:xy:${matchInt(ctx)}`), button(ctx.locale.common.no, 'a:gw')]]),
+    });
+  });
+
+  admin.action(/^a:gw:xy:(\d+)$/, async (ctx) => {
+    const cancelled = await ctx.deps.services.giveaways.cancel(matchInt(ctx), adminUserId(ctx));
+    await answer(ctx, cancelled ? ctx.locale.giveaway.admin.cancelled : ctx.locale.common.alreadyProcessed);
+    await showGiveawayAdmin(ctx);
+  });
+}

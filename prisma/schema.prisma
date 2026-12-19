@@ -403,6 +403,32 @@ model BattlePreset {
   updatedAt DateTime @updatedAt
 }
 
+enum GiveawayStatus {
+  ACTIVE
+  DRAWN
+  CANCELLED
+}
+
+/// "Invite N friends — take part in the draw." Friends count from the moment the giveaway starts.
+model Giveaway {
+  id             Int            @id @default(autoincrement())
+  prize          String
+  friendsNeeded  Int            @default(5)
+  /// Draw once the channel reaches this many subscribers (null: whenever the admin decides).
+  subscriberGoal Int?
+  status         GiveawayStatus @default(ACTIVE)
+  postMessageId  Int?
+  goalReachedAt  DateTime?
+  winnerId       Int?
+  /// Winners replaced by a re-draw (did not answer, unsubscribed…).
+  skippedIds     Int[]          @default([])
+  createdById    Int?
+  createdAt      DateTime       @default(now())
+  drawnAt        DateTime?
+
+  @@index([status])
+}
+
 model Broadcast {
   id          Int             @id @default(autoincrement())
   createdById Int

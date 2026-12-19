@@ -8,12 +8,13 @@ import type { Services } from '../services.js';
 import type { Env } from '../config/env.js';
 import type { StageVariant, TemplateKey } from '../modules/duels/templates.js';
 
-export type AdminInputAction = 'delete' | 'block' | 'unblock' | 'find' | 'package_price' | 'transfer_details' | 'final_spot_price' | 'final_spot_price_card' | 'final_spot_grant' | 'admin_add' | 'package_bonus' | 'payment_find' | 'prize_base' | 'prize_threshold' | 'prize_rate' | 'prize_min' | 'prize_reduced' | 'prize_step_votes' | 'prize_step_stars' | 'preset_name';
+export type AdminInputAction = 'delete' | 'block' | 'unblock' | 'find' | 'package_price' | 'transfer_details' | 'final_spot_price' | 'final_spot_price_card' | 'final_spot_grant' | 'admin_add' | 'package_bonus' | 'payment_find' | 'prize_base' | 'prize_threshold' | 'prize_rate' | 'prize_min' | 'prize_reduced' | 'prize_step_votes' | 'prize_step_stars' | 'preset_name' | 'giveaway_prize' | 'giveaway_goal';
 
 /** What the bot expects from the user next. */
 export type ConversationState =
   | { kind: 'awaiting_photo' }
-  | { kind: 'admin_input'; action: AdminInputAction; packageId?: number }
+  | { kind: 'admin_input'; action: AdminInputAction; packageId?: number; prize?: string }
+  | { kind: 'giveaway_confirm'; prize: string; goal: number | null }
   | { kind: 'admin_broadcast' }
   | { kind: 'admin_template'; key: TemplateKey; variant?: StageVariant }
   | { kind: 'monobank_pick'; accounts: { id: string; label: string; sendLink?: string }[] }

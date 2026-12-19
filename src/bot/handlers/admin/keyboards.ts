@@ -30,6 +30,7 @@ export function adminPanelKeyboard(locale: Locale, pending: number): InlineKeybo
     [button(b.block, 'a:in:block'), button(b.unblock, 'a:in:unblock')],
     [button(b.broadcast, 'a:bc'), button(b.payments, 'a:pay')],
     [button(b.finalSpots, 'a:fs'), button(b.admins, 'a:adm')],
+    [button(b.giveaway, 'a:gw')],
   ]);
 }
 

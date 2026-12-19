@@ -723,3 +723,32 @@ describe('bot: premium emoji check', () => {
     expect((await ctx.services.settings.get()).premiumEmoji).toBe(false);
   });
 });
+
+describe('bot: giveaway', () => {
+  it('lets an admin start a giveaway and users open it from the post button', async () => {
+    await press(ADMIN_TG_ID, 'a:gw');
+    expect(texts('editMessageText').at(-1) ?? texts('sendMessage').at(-1)).toContain('Сейчас розыгрыша нет');
+    await press(ADMIN_TG_ID, 'a:gw:new');
+    await sendText(ADMIN_TG_ID, 'NFT Plush Pepe');
+    expect(texts('sendMessage').at(-1)).toContain('При скольких подписчиках');
+    await sendText(ADMIN_TG_ID, 'сто');
+    expect(texts('sendMessage').at(-1)).toContain('Нужно число');
+    await sendText(ADMIN_TG_ID, '1000');
+    expect(texts('sendMessage').at(-1)).toContain('Проверь розыгрыш');
+    expect(await ctx.services.giveaways.active()).toBeNull(); // nothing is published before the confirmation
+    await press(ADMIN_TG_ID, 'a:gw:go');
+    const giveaway = (await ctx.services.giveaways.active())!;
+    expect(giveaway).toMatchObject({ prize: 'NFT Plush Pepe', subscriberGoal: 1000 });
+    expect(ctx.telegram.callsOf('sendMessage').some((c) => c.chatId === CHANNEL.id && String(c.args[0]).includes('Розыгрыш: NFT Plush Pepe'))).toBe(true);
+
+    await sendText(80, '/start gw');
+    expect(texts('sendMessage').at(-1)).toContain('Засчитано: 0 из 5');
+    expect(texts('sendMessage').at(-1)).toContain('сейчас 100');
+
+    await press(ADMIN_TG_ID, `a:gw:d:${giveaway.id}`);
+    await press(ADMIN_TG_ID, `a:gw:dy:${giveaway.id}`);
+    expect(answers().at(-1)).toContain('Некого разыгрывать');
+    await press(ADMIN_TG_ID, `a:gw:xy:${giveaway.id}`);
+    expect(await ctx.services.giveaways.active()).toBeNull();
+  });
+});

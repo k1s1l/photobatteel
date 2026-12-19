@@ -32,6 +32,8 @@ export interface TelegramGateway {
   copyMessage(chatId: ChatId, fromChatId: ChatId, messageId: number, options?: { replyMarkup?: InlineKeyboardMarkup }): Promise<void>;
   deleteMessage(chatId: ChatId, messageId: number): Promise<void>;
   editMessageReplyMarkup(chatId: ChatId, messageId: number, markup: InlineKeyboardMarkup | undefined): Promise<void>;
+  /** Number of members of a chat (subscribers of a channel). */
+  memberCount(chatId: ChatId): Promise<number>;
   /** True when the user is a member (or admin/owner) of the chat. */
   isChatMember(chatId: ChatId, userId: number): Promise<boolean>;
   /** Returns a successful Telegram Stars payment to the user. */

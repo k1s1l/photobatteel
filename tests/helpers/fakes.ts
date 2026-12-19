@@ -81,6 +81,14 @@ export class FakeTelegram implements TelegramGateway {
     this.record('editMessageReplyMarkup', chatId, [messageId, markup]);
   }
 
+  /** Subscribers the fake channel reports. */
+  members = 100;
+
+  async memberCount(chatId: ChatId): Promise<number> {
+    this.record('memberCount', chatId, []);
+    return this.members;
+  }
+
   async isChatMember(chatId: ChatId, userId: number): Promise<boolean> {
     this.record('isChatMember', chatId, [userId]);
     return !this.nonMembers.has(userId);

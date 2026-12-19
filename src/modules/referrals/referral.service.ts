@@ -33,12 +33,19 @@ export interface ReferralProgress {
  * channel (only subscribers can), so fake accounts do not help.
  */
 export class ReferralService {
+  private friendCountedHook: ((inviter: User) => Promise<void>) | null = null;
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly activity: ActivityService,
     private readonly notifications: NotificationService,
     private readonly botUsername: string,
   ) {}
+
+  /** Extra reaction when someone's friend is counted (the giveaway progress). */
+  onFriendCounted(hook: (inviter: User) => Promise<void>): void {
+    this.friendCountedHook = hook;
+  }
 
   link(userId: number): string {
     return `https://t.me/${this.botUsername}?start=${referralPayload(userId)}`;
@@ -86,6 +93,13 @@ export class ReferralService {
     });
     if (!result) return;
     const { inviter, rewarded } = result;
+    if (this.friendCountedHook) {
+      try {
+        await this.friendCountedHook(inviter);
+      } catch {
+        // The giveaway note is a bonus; never fail the vote because of it.
+      }
+    }
     if (rewarded > 0) {
       await this.notifications.notifyUser(inviter, (l) => l.referrals.rewarded({ votes: rewarded, balance: inviter.voteBalance }));
     } else {

@@ -8,6 +8,7 @@ import { currentUser } from '../context.js';
 import { buyFinalSpot } from './final-spots.js';
 import { showDuelSides, showVotesMenu } from './payments.js';
 import { showReferrals } from './referrals.js';
+import { showGiveaway } from './giveaway.js';
 
 export async function showMainMenu(ctx: BotContext, text: string): Promise<void> {
   await ctx.reply(text, { parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...mainMenu(ctx.locale, ctx.isAdmin) });
@@ -28,6 +29,8 @@ export function registerCommonHandlers(bot: Telegraf<BotContext>): void {
     if (ctx.payload === 'votes') await showVotesMenu(ctx);
     // ?start=friends — the user's own invite link (for a channel post about inviting friends).
     if (ctx.payload === 'friends') await showReferrals(ctx);
+    // ?start=gw — the "Take part" button of a giveaway post.
+    if (ctx.payload === 'gw') await showGiveaway(ctx);
   });
 
   bot.command('menu', async (ctx) => {
