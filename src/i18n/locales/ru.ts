@@ -252,6 +252,12 @@ export const ru = {
             : p.diff > 0
               ? `До цели осталось <b>${p.diff}</b> голос(ов) — успей добрать 💪`
               : 'Цель уже набрана 🎉'),
+    scoreChanged: (p: { kind: 'ahead' | 'behind' | 'tie' | 'goal'; diff: number; minutes: number; votes: number }) =>
+      (p.kind === 'behind'
+        ? `😱 <b>Тебя обогнали!</b>\n\nТвоя работа теперь <b>отстаёт на ${p.diff}</b> голос(ов). До конца ${p.minutes} мин — ещё можно отыграться 💪`
+        : p.kind === 'ahead'
+          ? `🔥 <b>Ты вышел вперёд!</b>\n\nТвоя работа <b>впереди на ${p.diff}</b> голос(ов). До конца ${p.minutes} мин — не расслабляйся.`
+          : `⚡ <b>Счёт сравнялся!</b>\n\nСейчас ничья — ${p.votes} : ${p.votes}. До конца ${p.minutes} мин, один голос всё решит.`),
     endReminderBuy: '⭐ Докупить голоса',
     endReminderOpen: '👀 Открыть пару',
     shareButton: '📤 Отправить друзьям',

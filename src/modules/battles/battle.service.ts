@@ -41,6 +41,25 @@ function photosOf(duel: { photoA: Photo; photoB: Photo | null; photoC: Photo | n
   return SIDES.flatMap((side) => (all[side] ? [{ side, photo: all[side] }] : []));
 }
 
+/** "The score changed" messages per pair stage after the end reminder. */
+const MAX_SCORE_ALERTS = 4;
+
+/** Sides with the most votes: "B", or "A,C" when they are level. */
+function leadersOf(duel: Parameters<typeof voteList>[0]): string {
+  const votes = voteList(duel);
+  const best = Math.max(...votes.map((entry) => entry.votes));
+  return votes
+    .filter((entry) => entry.votes === best)
+    .map((entry) => entry.side)
+    .join(',');
+}
+
+/** A side's standing given the leaders: alone on top, level on top, or behind. */
+function standing(leaders: string[], side: DuelSide): 'ahead' | 'tie' | 'behind' {
+  if (!leaders.includes(side)) return 'behind';
+  return leaders.length === 1 ? 'ahead' : 'tie';
+}
+
 /** Entries that compete in (or are waiting for) a battle. */
 const ENTRY_STATUSES = ['PENDING_MODERATION', 'ACCEPTED', 'IN_BATTLE', 'ELIMINATED', 'WINNER'] as const;
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
@@ -1180,33 +1199,65 @@ export class BattleService {
       if (duel.endsAt.getTime() - duel.postedAt.getTime() <= windowMs) continue;
       const marked = await this.prisma.duel.updateMany({
         where: { id: duel.id, stage: duel.stage, OR: [{ endRemindedStage: null }, { endRemindedStage: { not: duel.stage } }] },
-        data: { endRemindedStage: duel.stage },
+        data: { endRemindedStage: duel.stage, endLeaders: leadersOf(duel), endAlerts: 0 },
       });
       if (marked.count === 0) continue;
-      const left = Math.max(1, Math.round((duel.endsAt.getTime() - now.getTime()) / 60_000));
-      const votes = voteList(duel);
-      const postId = duel.mediaMessageIds[0] ?? duel.messageId;
-      const link = postId ? channelPostLink(this.channel, postId) : null;
-      for (const { side, photo } of photosOf(duel)) {
-        const author = await this.prisma.user.findUnique({ where: { id: photo.userId } });
-        if (!author) continue;
-        const mine = votesOf(duel, side);
-        const others = votes.filter((entry) => entry.side !== side).map((entry) => entry.votes);
-        const best = others.length > 0 ? Math.max(...others) : 0;
-        const state =
-          duel.goal !== null
-            ? { kind: 'goal' as const, diff: Math.max(0, duel.goal - mine) }
-            : mine > best
-              ? { kind: 'ahead' as const, diff: mine - best }
-              : mine < best
-                ? { kind: 'behind' as const, diff: best - mine }
-                : { kind: 'tie' as const, diff: 0 };
-        await this.notifications.notifyUser(author, (l) => l.battle.endReminder({ ...state, minutes: left, votes: mine }), {
-          parseMode: 'HTML',
-          disablePreview: true,
-          replyMarkup: this.entryButtons(getLocale(author.languageCode), duel.id, side, link, settings.paidVotesEnabled),
-        });
-      }
+      await this.tellScore(duel, now, settings.paidVotesEnabled, () => true, 'reminder');
+    }
+    await this.alertScoreChanges(now, settings.paidVotesEnabled);
+  }
+
+  /**
+   * After the reminder, last-minute votes (often bought stars) can turn the score
+   * around: whoever lost or took the lead since the last message is told at once,
+   * so nobody relies on a stale "you are ahead".
+   */
+  private async alertScoreChanges(now: Date, paidVotes: boolean): Promise<void> {
+    const watched = await this.prisma.duel.findMany({
+      where: { status: 'ACTIVE', goal: null, endLeaders: { not: null }, endAlerts: { lt: MAX_SCORE_ALERTS }, endsAt: { gt: now }, battle: { status: 'RUNNING' } },
+      include: ALL_PHOTOS,
+    });
+    for (const duel of watched) {
+      if (duel.endRemindedStage !== duel.stage) continue;
+      const before = duel.endLeaders!;
+      const current = leadersOf(duel);
+      if (current === before) continue;
+      const marked = await this.prisma.duel.updateMany({ where: { id: duel.id, stage: duel.stage, endLeaders: before }, data: { endLeaders: current, endAlerts: { increment: 1 } } });
+      if (marked.count === 0) continue;
+      const old = before.split(',');
+      const changed = (side: DuelSide) => standing(old, side) !== standing(current.split(','), side);
+      await this.tellScore(duel, now, paidVotes, changed, 'changed');
+    }
+  }
+
+  /** Sends each participant (those `include` picks) their current score in the pair. */
+  private async tellScore(duel: Omit<DuelWithPhotos, 'battle'>, now: Date, paidVotes: boolean, include: (side: DuelSide) => boolean, kind: 'reminder' | 'changed'): Promise<void> {
+    if (!duel.endsAt) return;
+    const left = Math.max(1, Math.round((duel.endsAt.getTime() - now.getTime()) / 60_000));
+    const votes = voteList(duel);
+    const postId = duel.mediaMessageIds[0] ?? duel.messageId;
+    const link = postId ? channelPostLink(this.channel, postId) : null;
+    for (const { side, photo } of photosOf(duel)) {
+      if (!include(side)) continue;
+      const author = await this.prisma.user.findUnique({ where: { id: photo.userId } });
+      if (!author) continue;
+      const mine = votesOf(duel, side);
+      const others = votes.filter((entry) => entry.side !== side).map((entry) => entry.votes);
+      const best = others.length > 0 ? Math.max(...others) : 0;
+      const state =
+        duel.goal !== null
+          ? { kind: 'goal' as const, diff: Math.max(0, duel.goal - mine) }
+          : mine > best
+            ? { kind: 'ahead' as const, diff: mine - best }
+            : mine < best
+              ? { kind: 'behind' as const, diff: best - mine }
+              : { kind: 'tie' as const, diff: 0 };
+      const text = (l: Locale) => (kind === 'reminder' ? l.battle.endReminder({ ...state, minutes: left, votes: mine }) : l.battle.scoreChanged({ ...state, minutes: left, votes: mine }));
+      await this.notifications.notifyUser(author, text, {
+        parseMode: 'HTML',
+        disablePreview: true,
+        replyMarkup: this.entryButtons(getLocale(author.languageCode), duel.id, side, link, paidVotes),
+      });
     }
   }
 

@@ -930,6 +930,41 @@ describe('reminder before the end of a pair', () => {
     expect(await dm(duel.photoAId)).toHaveLength(1);
   });
 
+  it('tells participants at once when last-minute votes turn the score around', async () => {
+    const battle = await openBattle(ctx);
+    await entries(2);
+    await startBattle(ctx, battle.id);
+    await postPendingDuels(ctx);
+    const duel = await ctx.prisma.duel.findFirstOrThrow({ where: { battleId: battle.id } });
+    const now = Date.now();
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { postedAt: new Date(now - 50 * 60_000), endsAt: new Date(now + 8 * 60_000), votesA: 3, votesB: 9 } });
+    const dms = async (photoId: number, text: string) => {
+      const user = await ctx.prisma.user.findFirstOrThrow({ where: { photos: { some: { id: photoId } } } });
+      return ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === Number(user.telegramId) && String(c.args[0]).includes(text)).map((c) => String(c.args[0]));
+    };
+
+    await ctx.services.battles.tick(); // the reminder: A behind, B ahead
+    await ctx.services.battles.tick(); // nothing changed: no extra messages
+    expect(await dms(duel.photoAId, 'обогнали')).toHaveLength(0);
+
+    // Someone buys stars for A in the last minutes.
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { votesA: 15 } });
+    await ctx.services.battles.tick();
+    expect((await dms(duel.photoBId!, 'Тебя обогнали'))[0]).toContain('отстаёт на 6');
+    expect((await dms(duel.photoAId, 'Ты вышел вперёд'))[0]).toContain('впереди на 6');
+
+    // More votes without a change of leader: silence.
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { votesA: 16 } });
+    await ctx.services.battles.tick();
+    expect(await dms(duel.photoBId!, 'Тебя обогнали')).toHaveLength(1);
+
+    // Level again.
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { votesB: 16 } });
+    await ctx.services.battles.tick();
+    expect(await dms(duel.photoAId, 'Счёт сравнялся')).toHaveLength(1);
+    expect(await dms(duel.photoBId!, 'Счёт сравнялся')).toHaveLength(1);
+  });
+
   it('does nothing when switched off', async () => {
     await ctx.services.settings.update({ endReminderMinutes: 0 }, null);
     const battle = await openBattle(ctx);

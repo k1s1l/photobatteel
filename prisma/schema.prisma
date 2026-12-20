@@ -294,6 +294,10 @@ model Duel {
   remindedAt      DateTime?
   /// The stage whose participants were told "10 minutes left" (one reminder per stage)
   endRemindedStage Int?
+  /// Who led when the participants were last told the score: "A", or "A,C" for a tie
+  endLeaders       String?
+  /// "The score changed" messages sent after the reminder (capped against flip-flops)
+  endAlerts        Int        @default(0)
   /// Bot message with the vote buttons, posted as a reply under the admin's channel post
   messageId       Int?
   /// Vote buttons one per row (the text above them is short, so the message is narrow)
