@@ -965,6 +965,29 @@ describe('reminder before the end of a pair', () => {
     expect(await dms(duel.photoBId!, 'Счёт сравнялся')).toHaveLength(1);
   });
 
+  it('also reminds earlier (30 minutes before), once per stage, then the usual reminder', async () => {
+    await ctx.services.settings.update({ earlyReminderMinutes: 30, endReminderMinutes: 10 }, null);
+    const battle = await openBattle(ctx);
+    await entries(2);
+    await startBattle(ctx, battle.id);
+    await postPendingDuels(ctx);
+    const duel = await ctx.prisma.duel.findFirstOrThrow({ where: { battleId: battle.id } });
+    const now = Date.now();
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { postedAt: new Date(now - 90 * 60_000), endsAt: new Date(now + 25 * 60_000), votesA: 3, votesB: 9 } });
+    const user = await ctx.prisma.user.findFirstOrThrow({ where: { photos: { some: { id: duel.photoAId } } } });
+    const dms = () => ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === Number(user.telegramId) && String(c.args[0]).includes('До конца голосования'));
+
+    await ctx.services.battles.tick();
+    expect(dms()).toHaveLength(1);
+    expect(String(dms()[0]!.args[0])).toContain('25');
+    await ctx.services.battles.tick();
+    expect(dms()).toHaveLength(1);
+
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: new Date(Date.now() + 8 * 60_000) } });
+    await ctx.services.battles.tick();
+    expect(dms()).toHaveLength(2);
+  });
+
   it('does nothing when switched off', async () => {
     await ctx.services.settings.update({ endReminderMinutes: 0 }, null);
     const battle = await openBattle(ctx);

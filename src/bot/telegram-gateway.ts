@@ -49,6 +49,12 @@ export class TelegrafGateway implements TelegramGateway {
     return this.telegram.getChatMembersCount(chatId);
   }
 
+  async userBoosts(chatId: ChatId, userId: number): Promise<{ id: string; expiresAt: Date }[]> {
+    // The Bot API answers with { boosts: [...] }; telegraf's typings describe it as an array.
+    const result = (await this.telegram.getUserChatBoosts(chatId, userId)) as unknown as { boosts?: { boost_id: string; expiration_date: number }[] };
+    return (result.boosts ?? []).map((boost) => ({ id: boost.boost_id, expiresAt: new Date(boost.expiration_date * 1000) }));
+  }
+
   async isChatMember(chatId: ChatId, userId: number): Promise<boolean> {
     const member = await this.telegram.getChatMember(chatId, userId);
     if (MEMBER_STATUSES.has(member.status)) return true;

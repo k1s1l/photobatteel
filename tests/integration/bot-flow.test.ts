@@ -116,7 +116,7 @@ describe('bot: registration and menu', () => {
     const reply = api.find((c) => c.method === 'sendMessage')!;
     expect(String(reply.payload.text)).toContain('Добро пожаловать в Photo Battle! 📸');
     const keyboard = JSON.stringify(reply.payload.reply_markup);
-    for (const label of ['📸 Отправить фото или видео', '⭐ Купить голоса', '⚔️ Текущий батл', 'ℹ️ Правила', '❓ Помощь']) expect(keyboard).toContain(label);
+    for (const label of ['📸 Отправить фото или видео', '⭐ Купить голоса', '⚔️ Текущий батл', '👥 Позвать друзей', 'ℹ️ Правила', '❓ Помощь']) expect(keyboard).toContain(label);
     expect(keyboard).not.toContain('Админ-панель');
   });
 
@@ -750,5 +750,50 @@ describe('bot: giveaway', () => {
     expect(answers().at(-1)).toContain('Некого разыгрывать');
     await press(ADMIN_TG_ID, `a:gw:xy:${giveaway.id}`);
     expect(await ctx.services.giveaways.active()).toBeNull();
+  });
+});
+
+describe('bot: call friends and boosts', () => {
+  it('shows the open pair with a share button, and rewards each channel boost once', async () => {
+    const battle = await openBattle(ctx);
+    const author = await createUser(ctx);
+    await createEntry(ctx, author);
+    await createEntry(ctx, await createUser(ctx));
+    await startBattle(ctx, battle.id);
+    await postPendingDuels(ctx);
+    const tg = Number(author.telegramId);
+
+    await sendText(tg, '👥 Позвать друзей');
+    const screen = api.filter((c) => c.method === 'sendMessage').at(-1)!;
+    expect(String(screen.payload.text)).toContain('Твоя работа сейчас в канале');
+    expect(String(screen.payload.text)).toContain('Бустни канал — +5 голосов');
+    const markup = JSON.stringify(screen.payload.reply_markup);
+    expect(markup).toContain('Отправить друзьям: работа');
+    expect(markup).toContain('t.me/boost/');
+    expect(markup).toContain('boost:claim');
+
+    await press(tg, 'boost:claim');
+    expect(answers().at(-1)).toContain('Не вижу твоего буста');
+
+    ctx.telegram.boosts.set(tg, [
+      { id: 'b1', expiresAt: new Date(Date.now() + 86_400_000) },
+      { id: 'b2', expiresAt: new Date(Date.now() + 86_400_000) },
+      { id: 'old', expiresAt: new Date(Date.now() - 1000) },
+    ]);
+    await press(tg, 'boost:claim');
+    expect(texts('sendMessage').at(-1)).toContain('+10 голосов на баланс');
+    expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: author.id } })).voteBalance).toBe(10);
+
+    await press(tg, 'boost:claim');
+    expect(answers().at(-1)).toContain('уже начислены');
+    expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: author.id } })).voteBalance).toBe(10);
+
+    ctx.telegram.boostsFail = true;
+    await press(tg, 'boost:claim');
+    expect(answers().at(-1)).toContain('Не получилось проверить');
+
+    await ctx.services.settings.update({ boostVotes: 0 }, null);
+    await sendText(tg, '👥 Позвать друзей');
+    expect(JSON.stringify(api.filter((c) => c.method === 'sendMessage').at(-1)!.payload.reply_markup)).not.toContain('boost:claim');
   });
 });

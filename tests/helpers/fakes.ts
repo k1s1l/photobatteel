@@ -89,6 +89,16 @@ export class FakeTelegram implements TelegramGateway {
     return this.members;
   }
 
+  /** Boosts each Telegram user gave the channel. */
+  boosts = new Map<number, { id: string; expiresAt: Date }[]>();
+  boostsFail = false;
+
+  async userBoosts(chatId: ChatId, userId: number): Promise<{ id: string; expiresAt: Date }[]> {
+    this.record('userBoosts', chatId, [userId]);
+    if (this.boostsFail) throw new Error('Bad Request: not enough rights');
+    return this.boosts.get(userId) ?? [];
+  }
+
   async isChatMember(chatId: ChatId, userId: number): Promise<boolean> {
     this.record('isChatMember', chatId, [userId]);
     return !this.nonMembers.has(userId);

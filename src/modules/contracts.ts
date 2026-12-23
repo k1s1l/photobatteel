@@ -34,6 +34,8 @@ export interface TelegramGateway {
   editMessageReplyMarkup(chatId: ChatId, messageId: number, markup: InlineKeyboardMarkup | undefined): Promise<void>;
   /** Number of members of a chat (subscribers of a channel). */
   memberCount(chatId: ChatId): Promise<number>;
+  /** Boosts the user gave the chat (the bot must be an admin there). */
+  userBoosts(chatId: ChatId, userId: number): Promise<{ id: string; expiresAt: Date }[]>;
   /** True when the user is a member (or admin/owner) of the chat. */
   isChatMember(chatId: ChatId, userId: number): Promise<boolean>;
   /** Returns a successful Telegram Stars payment to the user. */

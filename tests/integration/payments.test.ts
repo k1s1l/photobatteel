@@ -129,6 +129,39 @@ describe('overtime', () => {
     await ctx.services.battles.tick(new Date(before + 2 * 60_000));
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('ACTIVE');
   });
+  it('extends at most 3 times per stage, and opening an invoice does not use up an extension', async () => {
+    const duel = await activeDuel();
+    const user = await createUser(ctx);
+    await ctx.prisma.user.update({ where: { id: user.id }, data: { voteBalance: 10 } });
+    const fresh = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const nearEnd = async () => {
+      const endsAt = new Date(Date.now() + 60_000);
+      await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt } });
+      return endsAt;
+    };
+    const current = async () => ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } });
+
+    // An invoice holds the pair open but is not counted.
+    await nearEnd();
+    const [pack] = await ctx.services.payments.listPackages(true);
+    await ctx.services.payments.createInvoice(fresh, pack!.id, 'STARS', duel.photoAId);
+    expect((await current()).overtimes).toBe(0);
+
+    for (let i = 1; i <= 3; i++) {
+      await nearEnd();
+      await ctx.services.payments.spendVotes(fresh, duel.photoAId, 1);
+      expect((await current()).overtimes).toBe(i);
+    }
+    // The fourth last-minute vote counts, but the end stays where it was.
+    const end = await nearEnd();
+    await ctx.services.payments.spendVotes(fresh, duel.photoBId!, 1);
+    const after = await current();
+    expect(after.endsAt).toEqual(end);
+    expect(after.votesB).toBe(1);
+    // Neither does an invoice extend it any more.
+    await ctx.services.payments.createInvoice(fresh, pack!.id, 'STARS', duel.photoAId);
+    expect((await current()).endsAt).toEqual(end);
+  });
 });
 
 describe('paying near the end', () => {

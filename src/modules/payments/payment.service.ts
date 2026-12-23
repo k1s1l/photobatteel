@@ -69,6 +69,9 @@ export async function findActiveDuel(db: Db, photoId: number, now: Date = new Da
   return duel && side ? { duel, side } : null;
 }
 
+/** Overtime extensions per pair stage; after that last-minute votes still count but the end stays put. */
+export const MAX_OVERTIMES = 3;
+
 /** A transfer that ran out of time is still accepted when the money arrives within a day. */
 const LATE_TRANSFER_MS = 24 * 60 * 60_000;
 
@@ -133,13 +136,21 @@ export class PaymentService {
     readonly bank: BankClient | null = null,
   ) {}
 
-  /** Overtime: a pair with less than N minutes left gets N minutes from now. */
-  private async extendNearEnd(db: Db, duel: Duel): Promise<void> {
+  /**
+   * Overtime: a pair with less than N minutes left gets N minutes from now — at most
+   * MAX_OVERTIMES times per stage, so the final cannot be dragged out forever.
+   * `count` is false while a payment is only being started: the pair is held open
+   * so the payment can land, but only votes that arrive use up an extension.
+   */
+  private async extendNearEnd(db: Db, duel: Duel, count = true): Promise<void> {
     const overtimeMs = (this.options.overtimeMinutes ?? 0) * 60_000;
     const now = Date.now();
     if (overtimeMs <= 0 || !duel.endsAt || duel.endsAt.getTime() - now >= overtimeMs) return;
     const endsAt = new Date(now + overtimeMs);
-    const extended = await db.duel.updateMany({ where: { id: duel.id, status: 'ACTIVE', stage: duel.stage, endsAt: { lt: endsAt } }, data: { endsAt } });
+    const extended = await db.duel.updateMany({
+      where: { id: duel.id, status: 'ACTIVE', stage: duel.stage, endsAt: { lt: endsAt }, overtimes: { lt: MAX_OVERTIMES } },
+      data: { endsAt, ...(count ? { overtimes: { increment: 1 } } : {}) },
+    });
     if (extended.count > 0) this.pendingOvertime.push({ duelId: duel.id, stage: duel.stage, endsAt });
   }
 
@@ -148,7 +159,7 @@ export class PaymentService {
     if (targetPhotoId === null) return;
     const active = await findActiveDuel(this.prisma, targetPhotoId);
     if (!active) return;
-    await this.extendNearEnd(this.prisma, active.duel);
+    await this.extendNearEnd(this.prisma, active.duel, false);
     await this.scheduleOvertime();
   }
 

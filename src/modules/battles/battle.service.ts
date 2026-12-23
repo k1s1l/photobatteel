@@ -935,7 +935,7 @@ export class BattleService {
       if (leaders.length > 1 && duel.stage < this.options.maxTiebreaks && !options.force) {
         const updated = await tx.duel.updateMany({
           where: { id: duelId, status: 'ACTIVE', stage },
-          data: { status: 'PENDING', stage: stage + 1, ...ZERO_VOTES, endsAt: null },
+          data: { status: 'PENDING', stage: stage + 1, ...ZERO_VOTES, endsAt: null, overtimes: 0 },
         });
         return updated.count ? { kind: 'tiebreak' as const, duel } : null;
       }
@@ -1186,6 +1186,7 @@ export class BattleService {
    */
   private async remindParticipants(now: Date): Promise<void> {
     const settings = await this.settings.get();
+    await this.remindEarly(now, settings.earlyReminderMinutes, settings.endReminderMinutes, settings.paidVotesEnabled);
     const minutes = settings.endReminderMinutes;
     if (minutes <= 0) return;
     const windowMs = minutes * 60_000;
@@ -1205,6 +1206,31 @@ export class BattleService {
       await this.tellScore(duel, now, settings.paidVotesEnabled, () => true, 'reminder');
     }
     await this.alertScoreChanges(now, settings.paidVotesEnabled);
+  }
+
+  /**
+   * The early reminder ("30 minutes left, you are 6 behind"): the same message, sent
+   * once per stage while there is still time to call friends. It only counts when it
+   * comes before the main reminder; pairs shorter than its window are skipped.
+   */
+  private async remindEarly(now: Date, minutes: number, mainMinutes: number, paidVotes: boolean): Promise<void> {
+    if (minutes <= 0 || mainMinutes <= 0 || minutes <= mainMinutes) return;
+    const windowMs = minutes * 60_000;
+    const mainMs = mainMinutes * 60_000;
+    const due = await this.prisma.duel.findMany({
+      where: { status: 'ACTIVE', endsAt: { gt: new Date(now.getTime() + mainMs), lte: new Date(now.getTime() + windowMs) }, battle: { status: 'RUNNING' } },
+      include: ALL_PHOTOS,
+    });
+    for (const duel of due) {
+      if (duel.earlyRemindedStage === duel.stage || !duel.endsAt || !duel.postedAt) continue;
+      if (duel.endsAt.getTime() - duel.postedAt.getTime() <= windowMs) continue;
+      const marked = await this.prisma.duel.updateMany({
+        where: { id: duel.id, stage: duel.stage, OR: [{ earlyRemindedStage: null }, { earlyRemindedStage: { not: duel.stage } }] },
+        data: { earlyRemindedStage: duel.stage },
+      });
+      if (marked.count === 0) continue;
+      await this.tellScore(duel, now, paidVotes, () => true, 'reminder');
+    }
   }
 
   /**
@@ -1259,6 +1285,33 @@ export class BattleService {
         replyMarkup: this.entryButtons(getLocale(author.languageCode), duel.id, side, link, paidVotes),
       });
     }
+  }
+
+  /**
+   * The user's entries whose pair is open in the channel right now, with a link to
+   * the post — for "👥 Call friends", so friends can be sent straight to the vote.
+   */
+  async openEntries(userId: number): Promise<{ duelId: number; side: DuelSide; photoId: number; final: boolean; link: string }[]> {
+    const mine = { userId };
+    const duels = await this.prisma.duel.findMany({
+      where: {
+        status: 'ACTIVE',
+        battle: { status: 'RUNNING' },
+        OR: [{ photoA: mine }, { photoB: mine }, { photoC: mine }, { photoD: mine }, { photoE: mine }, { photoF: mine }, { photoG: mine }, { photoH: mine }],
+      },
+      include: ALL_PHOTOS,
+      orderBy: [{ round: 'asc' }, { position: 'asc' }],
+    });
+    const entries = [];
+    for (const duel of duels) {
+      const postId = duel.mediaMessageIds[0] ?? duel.messageId;
+      if (!postId) continue;
+      const link = channelPostLink(this.channel, postId);
+      for (const { side, photo } of photosOf(duel)) {
+        if (photo.userId === userId) entries.push({ duelId: duel.id, side, photoId: photo.id, final: duel.photoCId !== null, link });
+      }
+    }
+    return entries;
   }
 
   /** The growing prize of a battle (null when it is switched off): paid votes of all its pairs count. */

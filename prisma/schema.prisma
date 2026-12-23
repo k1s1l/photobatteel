@@ -127,6 +127,7 @@ model User {
   blockedReason   String?
   botBlockedAt    DateTime? // user stopped/blocked the bot (detected during broadcasts)
   consentAt       DateTime? // consent to publish entries in the public channel
+  boostRewards    BoostReward[]
   photosSubmitted Int       @default(0)
   photosPublished Int       @default(0)
   votesReceived   Int       @default(0)
@@ -298,6 +299,10 @@ model Duel {
   endLeaders       String?
   /// "The score changed" messages sent after the reminder (capped against flip-flops)
   endAlerts        Int        @default(0)
+  /// The stage whose participants got the early reminder ("30 minutes left")
+  earlyRemindedStage Int?
+  /// Overtime extensions given in the current stage (capped, reset with each stage)
+  overtimes        Int        @default(0)
   /// Bot message with the vote buttons, posted as a reply under the admin's channel post
   messageId       Int?
   /// Vote buttons one per row (the text above them is short, so the message is narrow)
@@ -381,6 +386,10 @@ model BotSettings {
   premiumEmoji       Boolean  @default(false)
   /// Minutes before the end of voting when participants are told the score (0 = off)
   endReminderMinutes Int      @default(10)
+  /// An earlier reminder, e.g. 30 minutes before the end (0 = off)
+  earlyReminderMinutes Int    @default(30)
+  /// Votes for boosting the channel, per boost (0 = off)
+  boostVotes         Int      @default(5)
   /// An entry left without a pair must get this many votes to advance (0 = advances automatically)
   byeGoal            Int      @default(20)
   prizeEnabled       Boolean  @default(false)
@@ -561,4 +570,15 @@ model FinalSpot {
 
   @@unique([battleId, userId])
   @@index([battleId])
+}
+
+/// A channel boost already rewarded with votes (each boost once)
+model BoostReward {
+  boostId   String   @id
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  votes     Int
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

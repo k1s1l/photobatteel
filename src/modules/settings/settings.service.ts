@@ -33,6 +33,8 @@ export type SettingsPatch = Partial<
     | 'buttonsOnPost'
     | 'premiumEmoji'
     | 'endReminderMinutes'
+    | 'earlyReminderMinutes'
+    | 'boostVotes'
     | 'byeGoal'
     | 'prizeBase'
     | 'prizeThreshold'
@@ -50,7 +52,7 @@ export const MAX_TEMPLATE_LENGTH = 4000;
 
 /** What a battle preset remembers: prize rules, paid votes and the post designs. */
 const PRESET_BOOLEAN_KEYS = ['paidVotesEnabled', 'finalSpotsEnabled', 'prizeEnabled', 'buttonsOnPost'] as const;
-const PRESET_NUMBER_KEYS = ['prizeBase', 'prizeThreshold', 'prizePerHundred', 'prizeMinVotes', 'prizeReduced', 'prizeStepVotes', 'prizeStepStars', 'endReminderMinutes', 'byeGoal'] as const;
+const PRESET_NUMBER_KEYS = ['prizeBase', 'prizeThreshold', 'prizePerHundred', 'prizeMinVotes', 'prizeReduced', 'prizeStepVotes', 'prizeStepStars', 'endReminderMinutes', 'earlyReminderMinutes', 'byeGoal'] as const;
 const PRESET_TEXT_KEYS = ['duelTemplate', 'announceTemplate', 'roundTemplate', 'winnerTemplate', 'buttonsTemplate', 'byeTemplate'] as const;
 export const MAX_PRESETS = 10;
 export const MAX_PRESET_NAME = 40;

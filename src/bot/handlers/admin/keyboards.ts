@@ -17,7 +17,7 @@ export const PHOTO_FILTERS: Record<string, PhotoStatus | undefined> = {
   del: 'DELETED',
 };
 
-export const REJECT_REASONS = ['rules', 'quality', 'theme', 'duplicate'] as const;
+export const REJECT_REASONS = ['rules', 'quality', 'theme', 'duplicate', 'child'] as const;
 export type RejectReasonKey = (typeof REJECT_REASONS)[number];
 
 export function adminPanelKeyboard(locale: Locale, pending: number): InlineKeyboardMarkup {

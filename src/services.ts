@@ -1,5 +1,6 @@
 import { FinalSpotService } from './modules/final-spots/final-spot.service.js';
 import { ReferralService } from './modules/referrals/referral.service.js';
+import { BoostService } from './modules/boosts/boost.service.js';
 import { GiveawayService } from './modules/giveaways/giveaway.service.js';
 import type { PrismaClient } from './generated/prisma/client.js';
 import type { Env } from './config/env.js';
@@ -53,6 +54,7 @@ export interface Services {
   finalSpots: FinalSpotService;
   referrals: ReferralService;
   giveaways: GiveawayService;
+  boosts: BoostService;
 }
 
 /**
@@ -103,5 +105,6 @@ export function createServices(deps: ServiceDeps): Services {
   const giveaways = new GiveawayService(prisma, telegram, channel, deps.bot, notifications, activity, locale, logger);
   const referrals = new ReferralService(prisma, activity, notifications, deps.bot.username);
   referrals.onFriendCounted((inviter) => giveaways.friendCounted(inviter));
-  return { activity, settings, admins, users, notifications, battles, duelVotes, photos, stats, broadcasts, payments, finalSpots, referrals, giveaways };
+  const boosts = new BoostService(prisma, telegram, channel, settings);
+  return { activity, settings, admins, users, notifications, battles, duelVotes, photos, stats, broadcasts, payments, finalSpots, referrals, giveaways, boosts };
 }

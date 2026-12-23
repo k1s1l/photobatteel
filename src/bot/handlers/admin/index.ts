@@ -23,7 +23,7 @@ import { blockUser, registerUserHandlers, showUserCard, unblockUser } from './us
 
 const ADMIN_STATES = new Set(['admin_input', 'admin_broadcast', 'admin_template', 'battle_create', 'battle_round_end', 'battle_start_change', 'admin_votes', 'admin_challenge', 'admin_final_ad', 'admin_final_ad_template', 'admin_spot_photo', 'monobank_pick', 'giveaway_confirm']);
 const MENU_BUTTONS = new Set(
-  (['submit', 'votes', 'battle', 'finalSpot', 'rules', 'help'] as const).flatMap((key) => allTranslations((l) => l.menu[key])),
+  (['submit', 'votes', 'battle', 'friends', 'finalSpot', 'rules', 'help'] as const).flatMap((key) => allTranslations((l) => l.menu[key])),
 );
 const ADMIN_BUTTONS = new Set(allTranslations((l) => l.menu.admin));
 
