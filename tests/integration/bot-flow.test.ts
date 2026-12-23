@@ -120,14 +120,26 @@ describe('bot: registration and menu', () => {
     expect(keyboard).not.toContain('Админ-панель');
   });
 
-  it('greets Ukrainian Telegram users in Ukrainian and lets them switch language', async () => {
+  it('speaks the channel language to everyone, whatever their Telegram language, and lets them switch', async () => {
     await bot.handleUpdate({
       update_id: updateId++,
       message: { message_id: messageId++, date: 0, chat: privateChat(90), from: from(90, 'olena', 'uk'), text: '/start', entities: [{ type: 'bot_command', offset: 0, length: 6 }] },
     } as Update);
-    expect(texts('sendMessage').at(-1)).toContain('Ласкаво просимо до Photo Battle! 📸');
-    await press(90, 'lang:ru');
-    expect(texts('sendMessage').at(-1)).toContain('Язык интерфейса: русский');
+    expect(texts('sendMessage').at(-2)).toContain('Добро пожаловать в Photo Battle! 📸');
+    await press(90, 'lang:uk');
+    expect(texts('sendMessage').at(-1)).toContain('Мова інтерфейсу');
+  });
+
+  it('tells on /start the prize and until when photos are accepted, with a button to the channel', async () => {
+    await sendText(91, '/start');
+    expect(texts('sendMessage').at(-1)).toContain('Следующий батл скоро');
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 300, prizePerHundred: 0, prizeStepStars: 0, prizeMinVotes: 0 }, null);
+    await openBattle(ctx);
+    await sendText(91, '/start');
+    const today = api.filter((c) => c.method === 'sendMessage').at(-1)!;
+    expect(String(today.payload.text)).toContain('Приз сегодня: <b>300 ⭐</b>');
+    expect(String(today.payload.text)).toContain('Приём фото до');
+    expect(JSON.stringify(today.payload.reply_markup)).toContain(`https://t.me/${CHANNEL.username}`);
   });
 });
 
@@ -477,7 +489,7 @@ describe('bot: managing admins', () => {
 describe('bot: final place from the main menu', () => {
   it('shows the button in the menu and explains when a place cannot be bought yet', async () => {
     await sendText(500, '/start');
-    const menu = JSON.stringify(api.filter((c) => c.method === 'sendMessage').at(-1)!.payload.reply_markup);
+    const menu = JSON.stringify(api.filter((c) => c.method === 'sendMessage').at(-2)!.payload.reply_markup);
     expect(menu).toContain('🎟 Купить место в финале');
     await sendText(500, '🎟 Купить место в финале');
     expect(texts('sendMessage').at(-1)).toContain('Сейчас нет идущего батла');

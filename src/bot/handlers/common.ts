@@ -9,9 +9,48 @@ import { buyFinalSpot } from './final-spots.js';
 import { showDuelSides, showVotesMenu } from './payments.js';
 import { showReferrals } from './referrals.js';
 import { showGiveaway } from './giveaway.js';
+import { formatDate, formatDateTime, formatTime } from '../../lib/format.js';
+import { prizeRules } from '../../modules/battles/prize.js';
 
 export async function showMainMenu(ctx: BotContext, text: string): Promise<void> {
   await ctx.reply(text, { parse_mode: 'HTML', link_preview_options: { is_disabled: true }, ...mainMenu(ctx.locale, ctx.isAdmin) });
+}
+
+/** Today's prize as the growing-prize settings describe it (null when no prize is set up in the bot). */
+async function prizeLabel(ctx: BotContext): Promise<string | null> {
+  const rules = prizeRules(await ctx.deps.services.settings.get());
+  if (!rules) return null;
+  const l = ctx.locale.start;
+  const grows = rules.perHundred > 0 || rules.stepStars > 0;
+  const lowest = rules.minVotes > 0 ? Math.min(rules.base, rules.reduced) : rules.base;
+  if (grows) return l.prizeGrowing({ stars: lowest });
+  if (lowest < rules.base) return l.prizeUpTo({ stars: rules.base });
+  return l.prizeFixed({ stars: rules.base });
+}
+
+/** "13:00" today, "24.12, 13:00" on another day. */
+function deadline(at: Date, ctx: BotContext): string {
+  const { TIMEZONE: tz } = ctx.deps.env;
+  const intl = ctx.locale.intl;
+  return formatDate(at, tz, intl) === formatDate(new Date(), tz, intl) ? formatTime(at, tz, intl) : formatDateTime(at, tz, intl);
+}
+
+/** Under the welcome: why take part (prize, until when photos are accepted) and a button to the channel. */
+async function showToday(ctx: BotContext): Promise<void> {
+  const { battles } = ctx.deps.services;
+  const open = await battles.getOpen();
+  const current = open ?? (await battles.getCurrent());
+  const channel = ctx.deps.channel.username ? `https://t.me/${ctx.deps.channel.username}` : null;
+  const text = ctx.locale.start.today({
+    prize: await prizeLabel(ctx),
+    until: open ? deadline(open.startsAt, ctx) : null,
+    running: current?.status === 'RUNNING',
+  });
+  await ctx.reply(text, {
+    parse_mode: 'HTML',
+    link_preview_options: { is_disabled: true },
+    ...(channel ? { reply_markup: { inline_keyboard: [[{ text: ctx.locale.start.watchButton, url: channel }]] } } : {}),
+  });
 }
 
 export function registerCommonHandlers(bot: Telegraf<BotContext>): void {
@@ -21,6 +60,8 @@ export function registerCommonHandlers(bot: Telegraf<BotContext>): void {
     if (ctx.isNewUser) await ctx.deps.services.referrals.attach(currentUser(ctx), ctx.payload);
     // ?start=voted — opened by Telegram after someone's first vote in the channel (see votes.ts).
     await showMainMenu(ctx, ctx.payload === 'voted' ? ctx.locale.start.afterVote : ctx.locale.start.welcome);
+    // A plain start (or one from a friend's invite link): today's prize, deadline and the channel.
+    if (!ctx.payload || ctx.payload.startsWith('ref_')) await showToday(ctx);
     // Deep link from the "⭐ +1" button under a duel: t.me/<bot>?start=duel_<id>
     const duel = /^duel_(\d{1,9})$/.exec(ctx.payload ?? '');
     if (duel?.[1]) await showDuelSides(ctx, Number(duel[1]));

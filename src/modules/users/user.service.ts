@@ -65,7 +65,8 @@ export class UserService {
           username,
           firstName,
           lastName,
-          languageCode: profile.language_code?.slice(0, 8) ?? '',
+          // The bot speaks the channel's language (DEFAULT_LANGUAGE) until the user picks another with /language.
+          languageCode: '',
           // Registered by a channel button press: the bot cannot write to them until they open it.
           ...(privateChat ? {} : { botBlockedAt: new Date() }),
         },
