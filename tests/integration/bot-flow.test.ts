@@ -742,6 +742,8 @@ describe('bot: giveaway', () => {
     expect(texts('editMessageText').at(-1) ?? texts('sendMessage').at(-1)).toContain('Сейчас розыгрыша нет');
     await press(ADMIN_TG_ID, 'a:gw:new');
     await sendText(ADMIN_TG_ID, 'NFT Plush Pepe');
+    expect(texts('sendMessage').at(-1)).toContain('Какое условие участия');
+    await press(ADMIN_TG_ID, 'a:gw:m:f');
     expect(texts('sendMessage').at(-1)).toContain('При скольких подписчиках');
     await sendText(ADMIN_TG_ID, 'сто');
     expect(texts('sendMessage').at(-1)).toContain('Нужно число');
@@ -762,6 +764,68 @@ describe('bot: giveaway', () => {
     expect(answers().at(-1)).toContain('Некого разыгрывать');
     await press(ADMIN_TG_ID, `a:gw:xy:${giveaway.id}`);
     expect(await ctx.services.giveaways.active()).toBeNull();
+  });
+});
+
+describe('bot: simple giveaway', () => {
+  it('admin sets a draw time; subscribers join with one press; the bot draws and announces by itself', async () => {
+    await press(ADMIN_TG_ID, 'a:gw:new');
+    await sendText(ADMIN_TG_ID, '🧸 Мишка');
+    await press(ADMIN_TG_ID, 'a:gw:m:s');
+    expect(texts('sendMessage').at(-1)).toContain('Когда разыграть');
+    await sendText(ADMIN_TG_ID, 'когда-нибудь');
+    expect(texts('sendMessage').at(-1)).toContain('Не понял время');
+    await sendText(ADMIN_TG_ID, '23:59');
+    expect(texts('sendMessage').at(-1)).toContain('Условие: подписка на канал');
+    await press(ADMIN_TG_ID, 'a:gw:go');
+    const giveaway = (await ctx.services.giveaways.active())!;
+    expect(giveaway).toMatchObject({ friendsNeeded: 0 });
+    expect(giveaway.drawAt).not.toBeNull();
+    const post = ctx.telegram.callsOf('sendMessage').find((c) => c.chatId === CHANNEL.id && String(c.args[0]).includes('Розыгрыш: 🧸 Мишка'))!;
+    expect(String(post.args[0])).toContain('быть подписанным');
+
+    // Not subscribed: asked to subscribe, then joins after checking.
+    ctx.telegram.nonMembers.add(70);
+    await sendText(70, '/start gw');
+    expect(texts('sendMessage').at(-1)).toContain('подпишись на канал');
+    ctx.telegram.nonMembers.delete(70);
+    await press(70, 'gw:show');
+    expect(texts('sendMessage').at(-1)).toContain('Ты участвуешь в розыгрыше');
+    await press(70, 'gw:show');
+    expect(texts('sendMessage').at(-1)).toContain('Ты уже участвуешь');
+    await sendText(71, '/start gw');
+    expect(await ctx.prisma.giveawayEntry.count()).toBe(2);
+
+    // Before the time nothing happens; after it the bot draws once and posts the result.
+    expect(await ctx.services.giveaways.drawDue(new Date(giveaway.drawAt!.getTime() - 1000))).toBeNull();
+    const result = await ctx.services.giveaways.drawDue(new Date(giveaway.drawAt!.getTime() + 1000));
+    expect(result!.entrants).toBe(2);
+    expect([70n, 71n]).toContain(result!.winner.telegramId);
+    expect(ctx.telegram.callsOf('sendMessage').some((c) => c.chatId === CHANNEL.id && String(c.args[0]).includes('Спасибо за участие'.toLowerCase()) || (c.chatId === CHANNEL.id && String(c.args[0]).includes('завершён')))).toBe(true);
+    expect(ctx.telegram.callsOf('sendMessage').some((c) => c.chatId === Number(result!.winner.telegramId) && String(c.args[0]).includes('Ты выиграл'))).toBe(true);
+    expect(ctx.telegram.callsOf('sendMessage').some((c) => c.chatId === ADMIN_TG_ID && String(c.args[0]).includes('проведён автоматически'))).toBe(true);
+    expect(await ctx.services.giveaways.drawDue(new Date(giveaway.drawAt!.getTime() + 60_000))).toBeNull();
+  });
+
+  it('with the photo condition only people who sent a photo after the start get in', async () => {
+    const battle = await openBattle(ctx);
+    await ctx.services.giveaways.create({ prize: 'Мишка', goal: null, friends: 0, drawAt: new Date(Date.now() + 3_600_000), drawText: 'в 20:00', photo: true }, null);
+    const post = ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === CHANNEL.id).at(-1)!;
+    expect(String(post.args[0])).toContain('отправить фото на батл');
+    await sendText(72, '/start gw');
+    expect(texts('sendMessage').at(-1)).toContain('отправь фото или видео на батл');
+    const user = await ctx.services.users.giveConsent((await ctx.prisma.user.findFirstOrThrow({ where: { telegramId: 72n } })).id);
+    await createEntry(ctx, user);
+    expect(battle.id).toBeGreaterThan(0);
+    await press(72, 'gw:show');
+    expect(texts('sendMessage').at(-1)).toContain('Ты участвуешь в розыгрыше');
+  });
+
+  it('with nobody to draw, admins are told and the giveaway waits', async () => {
+    const drawAt = new Date(Date.now() + 60_000);
+    const giveaway = await ctx.services.giveaways.create({ prize: 'Мишка', goal: null, friends: 0, drawAt, drawText: 'скоро' }, null);
+    expect(await ctx.services.giveaways.drawDue(new Date(drawAt.getTime() + 1000))).toBeNull();
+    expect((await ctx.services.giveaways.get(giveaway.id))).toMatchObject({ status: 'ACTIVE', drawAt: null });
   });
 });
 

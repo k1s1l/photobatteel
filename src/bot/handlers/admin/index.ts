@@ -21,7 +21,7 @@ import { registerPhotoHandlers } from './photos.js';
 import { registerSettingsHandlers } from './settings.js';
 import { blockUser, registerUserHandlers, showUserCard, unblockUser } from './users.js';
 
-const ADMIN_STATES = new Set(['admin_input', 'admin_broadcast', 'admin_template', 'battle_create', 'battle_round_end', 'battle_start_change', 'admin_votes', 'admin_challenge', 'admin_final_ad', 'admin_final_ad_template', 'admin_spot_photo', 'monobank_pick', 'giveaway_confirm']);
+const ADMIN_STATES = new Set(['admin_input', 'admin_broadcast', 'admin_template', 'battle_create', 'battle_round_end', 'battle_start_change', 'admin_votes', 'admin_challenge', 'admin_final_ad', 'admin_final_ad_template', 'admin_spot_photo', 'monobank_pick', 'giveaway_mode', 'giveaway_confirm']);
 const MENU_BUTTONS = new Set(
   (['submit', 'votes', 'battle', 'friends', 'finalSpot', 'rules', 'help'] as const).flatMap((key) => allTranslations((l) => l.menu[key])),
 );
@@ -81,7 +81,7 @@ async function adminInputRouter(ctx: BotContext, next: () => Promise<void>): Pro
   if (state.kind !== 'admin_input') return next();
   if (state.action === 'transfer_details') return handleTransferDetailsInput(ctx, text);
   if (state.action === 'preset_name') return handlePresetNameInput(ctx, text);
-  if (state.action === 'giveaway_prize' || state.action === 'giveaway_goal') return handleGiveawayInput(ctx, state.action, text);
+  if (state.action === 'giveaway_prize' || state.action === 'giveaway_goal' || state.action === 'giveaway_draw') return handleGiveawayInput(ctx, state.action, text);
   if (state.action === 'prize_base' || state.action === 'prize_threshold' || state.action === 'prize_rate' || state.action === 'prize_min' || state.action === 'prize_reduced' || state.action === 'prize_step_votes' || state.action === 'prize_step_stars') return handlePrizeInput(ctx, state.action, text);
   if (state.action === 'final_spot_price') return handleFinalSpotPriceInput(ctx, text);
   if (state.action === 'final_spot_price_card') return handleFinalSpotCardPriceInput(ctx, text);

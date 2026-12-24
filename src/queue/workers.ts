@@ -69,6 +69,7 @@ export function startWorkers(services: Services, options: WorkerOptions, logger:
       await step('transfers', () => services.payments.expireTransfers());
       const transfersCredited = await step('bank', () => services.payments.pollBank());
       await step('giveaway', () => services.giveaways.checkGoal());
+      await step('giveaway-draw', () => services.giveaways.drawDue());
       const expiredDrafts = await step('drafts', () => services.photos.expireDrafts(options.draftTtlHours));
       return { expiredDrafts, transfersCredited };
     },

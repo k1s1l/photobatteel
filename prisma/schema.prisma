@@ -128,6 +128,7 @@ model User {
   botBlockedAt    DateTime? // user stopped/blocked the bot (detected during broadcasts)
   consentAt       DateTime? // consent to publish entries in the public channel
   boostRewards    BoostReward[]
+  giveawayEntries GiveawayEntry[]
   photosSubmitted Int       @default(0)
   photosPublished Int       @default(0)
   votesReceived   Int       @default(0)
@@ -437,6 +438,11 @@ model Giveaway {
   skippedIds     Int[]          @default([])
   createdById    Int?
   createdAt      DateTime       @default(now())
+  /// When the bot draws by itself (simple giveaways); null = the admin presses the button
+  drawAt         DateTime?
+  /// Simple giveaways: only people who sent a photo to a battle after the start can take part
+  photoRequired  Boolean        @default(false)
+  entries        GiveawayEntry[]
   drawnAt        DateTime?
 
   @@index([status])
@@ -581,4 +587,15 @@ model BoostReward {
   createdAt DateTime @default(now())
 
   @@index([userId])
+}
+
+/// Someone who pressed "Take part" in a giveaway without friends (subscription is checked)
+model GiveawayEntry {
+  giveawayId Int
+  giveaway   Giveaway @relation(fields: [giveawayId], references: [id], onDelete: Cascade)
+  userId     Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+
+  @@id([giveawayId, userId])
 }

@@ -23,6 +23,11 @@ export interface GiveawayStats {
   subscribers: number | null;
 }
 
+export type JoinResult = 'none' | 'friends' | 'notSubscribed' | 'noPhoto' | 'joined' | 'already';
+
+/** Entries that count as "sent a photo to the battle" (not drafts, not rejected or withdrawn). */
+const SUBMITTED = ['PENDING_MODERATION', 'ACCEPTED', 'IN_BATTLE', 'ELIMINATED', 'WINNER'] as const;
+
 export interface DrawResult {
   giveaway: Giveaway;
   winner: User;
@@ -88,6 +93,10 @@ export class GiveawayService {
   }
 
   private async entrantIds(giveaway: Giveaway): Promise<number[]> {
+    if (giveaway.friendsNeeded === 0) {
+      const entries = await this.prisma.giveawayEntry.findMany({ where: { giveawayId: giveaway.id }, select: { userId: true } });
+      return entries.map((entry) => entry.userId);
+    }
     const groups = await this.prisma.user.groupBy({
       by: ['referredById'],
       where: { referredById: { not: null }, referralCountedAt: { gte: giveaway.createdAt } },
@@ -97,6 +106,9 @@ export class GiveawayService {
   }
 
   async stats(giveaway: Giveaway): Promise<GiveawayStats> {
+    if (giveaway.friendsNeeded === 0) {
+      return { entrants: await this.prisma.giveawayEntry.count({ where: { giveawayId: giveaway.id } }), inviters: 0, subscribers: await this.subscribers() };
+    }
     const groups = await this.prisma.user.groupBy({
       by: ['referredById'],
       where: { referredById: { not: null }, referralCountedAt: { gte: giveaway.createdAt } },
@@ -109,16 +121,30 @@ export class GiveawayService {
     };
   }
 
-  /** Starts a giveaway and posts it in the channel with a "Take part" button. */
-  async create(input: { prize: string; goal: number | null }, actorUserId: number | null): Promise<Giveaway> {
+  /**
+   * Starts a giveaway and posts it in the channel with a "Take part" button.
+   * `friends` 0 is a simple giveaway: subscribers take part with one press and
+   * the bot draws by itself at `drawAt` (`drawText` is that time for the post).
+   */
+  async create(
+    input: { prize: string; goal: number | null; friends?: number; drawAt?: Date | null; drawText?: string; photo?: boolean },
+    actorUserId: number | null,
+  ): Promise<Giveaway> {
+    const friendsNeeded = input.friends ?? GIVEAWAY_FRIENDS;
+    const drawAt = friendsNeeded === 0 ? (input.drawAt ?? null) : null;
+    const photoRequired = friendsNeeded === 0 && !!input.photo;
     const prize = input.prize.replace(/\s+/g, ' ').trim();
     if (prize.length === 0 || prize.length > MAX_PRIZE_LENGTH) throw new RangeError('Invalid prize');
     if (input.goal !== null && (!Number.isSafeInteger(input.goal) || input.goal < 1 || input.goal > MAX_SUBSCRIBER_GOAL)) throw new RangeError('Invalid goal');
     if (await this.active()) throw new DomainError('INVALID_STATE');
 
-    const giveaway = await this.prisma.giveaway.create({ data: { prize, subscriberGoal: input.goal, friendsNeeded: GIVEAWAY_FRIENDS, createdById: actorUserId } });
+    const giveaway = await this.prisma.giveaway.create({ data: { prize, subscriberGoal: friendsNeeded === 0 ? null : input.goal, friendsNeeded, drawAt, photoRequired, createdById: actorUserId } });
+    const text =
+      friendsNeeded === 0
+        ? this.locale.giveaway.channelPostSimple({ prize: escapeHtml(prize), draw: drawAt ? (input.drawText ?? null) : null, photo: photoRequired, bot: this.bot.username })
+        : this.locale.giveaway.channelPost({ prize: escapeHtml(prize), need: giveaway.friendsNeeded, goal: input.goal });
     try {
-      const post = await this.telegram.sendMessage(this.channel.id, this.locale.giveaway.channelPost({ prize: escapeHtml(prize), need: giveaway.friendsNeeded, goal: input.goal }), {
+      const post = await this.telegram.sendMessage(this.channel.id, text, {
         parseMode: 'HTML',
         disablePreview: true,
         replyMarkup: { inline_keyboard: [[{ text: this.locale.giveaway.joinButton, url: this.joinLink() }]] },
@@ -182,12 +208,49 @@ export class GiveawayService {
     return null;
   }
 
+  /** "Take part" in a simple giveaway: only subscribers of the channel get in. */
+  async join(user: User): Promise<{ result: JoinResult; giveaway: Giveaway | null }> {
+    const giveaway = await this.active();
+    if (!giveaway) return { result: 'none', giveaway: null };
+    if (giveaway.friendsNeeded > 0) return { result: 'friends', giveaway };
+    if (!(await this.isSubscribed(user))) return { result: 'notSubscribed', giveaway };
+    if (giveaway.photoRequired) {
+      const sent = await this.prisma.photo.count({ where: { userId: user.id, createdAt: { gte: giveaway.createdAt }, status: { in: [...SUBMITTED] } } });
+      if (sent === 0) return { result: 'noPhoto', giveaway };
+    }
+    const created = await this.prisma.giveawayEntry.createMany({ data: [{ giveawayId: giveaway.id, userId: user.id }], skipDuplicates: true });
+    return { result: created.count > 0 ? 'joined' : 'already', giveaway };
+  }
+
+  /**
+   * Background tick: a simple giveaway whose time has come is drawn and announced
+   * by the bot; admins get the winner to send the prize. With nobody to draw, the
+   * admins are told and the giveaway waits for them.
+   */
+  async drawDue(now: Date = new Date()): Promise<DrawResult | null> {
+    const giveaway = await this.prisma.giveaway.findFirst({ where: { status: 'ACTIVE', drawAt: { lte: now } } });
+    if (!giveaway) return null;
+    // Taken off the schedule first, so a slow draw is not started twice by the next tick.
+    const claimed = await this.prisma.giveaway.updateMany({ where: { id: giveaway.id, status: 'ACTIVE', drawAt: giveaway.drawAt }, data: { drawAt: null } });
+    if (claimed.count === 0) return null;
+    const result = await this.draw(giveaway.id, null);
+    if (!result) {
+      await this.notifications.notifyAdmins((l) => l.giveaway.admin.autoNobody(escapeHtml(giveaway.prize)));
+      return null;
+    }
+    await this.announce(giveaway.id);
+    const { winner } = result;
+    const name = `<a href="tg://user?id=${winner.telegramId}">${escapeHtml([winner.firstName, winner.lastName].filter(Boolean).join(' ') || 'ID ' + winner.telegramId)}</a>` + (winner.username ? ` (@${escapeHtml(winner.username)})` : '');
+    await this.notifications.notifyAdmins((l) => l.giveaway.admin.autoDrawn({ prize: escapeHtml(giveaway.prize), winner: name, entrants: result.entrants }), { parseMode: 'HTML' });
+    return result;
+  }
+
   /** Posts the result in the channel (the winner is not named: they get a private message). */
   async announce(id: number): Promise<boolean> {
     const giveaway = await this.prisma.giveaway.findUnique({ where: { id } });
     if (giveaway?.status !== 'DRAWN') return false;
     const entrants = (await this.entrantIds(giveaway)).length;
-    await this.telegram.sendMessage(this.channel.id, this.locale.giveaway.channelResult({ prize: escapeHtml(giveaway.prize), entrants }), {
+    await this.telegram.sendMessage(this.channel.id, this.locale.giveaway.channelResult({ prize: escapeHtml(giveaway.prize), entrants, simple: giveaway.friendsNeeded === 0 }), {
       parseMode: 'HTML',
       ...(giveaway.postMessageId ? { replyToMessageId: giveaway.postMessageId } : {}),
     });
