@@ -477,6 +477,10 @@ export const ru = {
         `Подписчиков: ${p.subscribers ?? '—'}` + (p.goal ? ` из ${p.goal}` + (p.subscribers !== null && p.subscribers >= p.goal ? ' ✅' : '') : '') +
         `\n\nУчаствуют (привели ${p.need}+): <b>${p.entrants}</b>\nПривели хотя бы одного: ${p.inviters}`,
       drawButton: '🎲 Разыграть',
+      listButton: '👥 Участники',
+      listTitle: (p: { prize: string; total: number }) => `<b>👥 Участники розыгрыша «${p.prize}»: ${p.total}</b>`,
+      listEmpty: 'Пока никого.',
+      listMore: (n: number) => `…и ещё ${n}.`,
       refreshButton: '🔄 Обновить',
       cancelButton: '❌ Отменить розыгрыш',
       confirmDraw: (p: { entrants: number; goalReached: boolean }) =>

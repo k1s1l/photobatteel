@@ -43,6 +43,7 @@ export async function showGiveawayAdmin(ctx: BotContext, notice?: string): Promi
     {
       keyboard: inline([
         [button(g.drawButton, `a:gw:d:${giveaway.id}`)],
+        [button(g.listButton, `a:gw:ls:${giveaway.id}`)],
         [button(g.refreshButton, 'a:gw')],
         [button(g.cancelButton, `a:gw:x:${giveaway.id}`)],
         panel,
@@ -61,6 +62,7 @@ async function showDrawn(ctx: BotContext, giveaway: Giveaway, notice?: string): 
   await respond(ctx, (notice ? `${notice}\n\n` : '') + g.drawn({ prize: escapeHtml(giveaway.prize), winner: name, friends: giveaway.friendsNeeded, entrants: stats.entrants }), {
     keyboard: inline([
       [button(g.announceButton, `a:gw:an:${giveaway.id}`)],
+      [button(g.listButton, `a:gw:ls:${giveaway.id}`)],
       [button(g.rerollButton, `a:gw:dy:${giveaway.id}`)],
       [button(g.newButton, 'a:gw:new')],
       [button(ctx.locale.admin.buttons.panel, PANEL)],
@@ -212,6 +214,21 @@ export function registerGiveawayAdminHandlers(admin: Composer<BotContext>): void
     }
     await answer(ctx);
     await showDrawn(ctx, result.giveaway);
+  });
+
+  // 👥 Who takes part: name, @username and a link to the profile.
+  admin.action(/^a:gw:ls:(\d+)$/, async (ctx) => {
+    const { giveaways } = ctx.deps.services;
+    const giveaway = await giveaways.get(matchInt(ctx));
+    if (!giveaway) return answer(ctx, ctx.locale.common.alreadyProcessed);
+    await answer(ctx);
+    const { users, total } = await giveaways.entrants(giveaway);
+    const g = ctx.locale.giveaway.admin;
+    const lines = users.map(
+      (user, i) => `${i + 1}. <a href="tg://user?id=${user.telegramId}">${escapeHtml(displayName(user))}</a>` + (user.username ? ` @${escapeHtml(user.username)}` : ''),
+    );
+    const text = `${g.listTitle({ prize: escapeHtml(giveaway.prize), total })}\n\n${lines.length > 0 ? lines.join('\n') : g.listEmpty}` + (total > users.length ? `\n\n${g.listMore(total - users.length)}` : '');
+    await respond(ctx, text, { keyboard: inline([[button(ctx.locale.common.back, 'a:gw')]]), forceNew: true });
   });
 
   admin.action(/^a:gw:an:(\d+)$/, async (ctx) => {

@@ -455,6 +455,10 @@ export const uk: Locale = {
         `Підписників: ${p.subscribers ?? '—'}` + (p.goal ? ` з ${p.goal}` + (p.subscribers !== null && p.subscribers >= p.goal ? ' ✅' : '') : '') +
         `\n\nБеруть участь (привели ${p.need}+): <b>${p.entrants}</b>\nПривели хоча б одного: ${p.inviters}`,
       drawButton: '🎲 Розіграти',
+      listButton: '👥 Учасники',
+      listTitle: (p) => `<b>👥 Учасники розіграшу «${p.prize}»: ${p.total}</b>`,
+      listEmpty: 'Поки нікого.',
+      listMore: (n) => `…і ще ${n}.`,
       refreshButton: '🔄 Оновити',
       cancelButton: '❌ Скасувати розіграш',
       confirmDraw: (p) =>

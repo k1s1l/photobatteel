@@ -105,6 +105,13 @@ export class GiveawayService {
     return groups.filter((g) => g.referredById !== null && g._count._all >= giveaway.friendsNeeded).map((g) => g.referredById!);
   }
 
+  /** Who takes part (for the admin), the first `limit` by id, and how many in all. */
+  async entrants(giveaway: Giveaway, limit = 100): Promise<{ users: User[]; total: number }> {
+    const ids = await this.entrantIds(giveaway);
+    const users = await this.prisma.user.findMany({ where: { id: { in: ids } }, orderBy: { id: 'asc' }, take: limit });
+    return { users, total: ids.length };
+  }
+
   async stats(giveaway: Giveaway): Promise<GiveawayStats> {
     if (giveaway.friendsNeeded === 0) {
       return { entrants: await this.prisma.giveawayEntry.count({ where: { giveawayId: giveaway.id } }), inviters: 0, subscribers: await this.subscribers() };
@@ -215,7 +222,14 @@ export class GiveawayService {
     if (giveaway.friendsNeeded > 0) return { result: 'friends', giveaway };
     if (!(await this.isSubscribed(user))) return { result: 'notSubscribed', giveaway };
     if (giveaway.photoRequired) {
-      const sent = await this.prisma.photo.count({ where: { userId: user.id, createdAt: { gte: giveaway.createdAt }, status: { in: [...SUBMITTED] } } });
+      // A photo sent after the start, or any entry of the battle that is open or running now (sent before the giveaway too).
+      const sent = await this.prisma.photo.count({
+        where: {
+          userId: user.id,
+          status: { in: [...SUBMITTED] },
+          OR: [{ createdAt: { gte: giveaway.createdAt } }, { battle: { status: { in: ['SCHEDULED', 'RUNNING'] } } }],
+        },
+      });
       if (sent === 0) return { result: 'noPhoto', giveaway };
     }
     const created = await this.prisma.giveawayEntry.createMany({ data: [{ giveawayId: giveaway.id, userId: user.id }], skipDuplicates: true });

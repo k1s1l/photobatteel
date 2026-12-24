@@ -795,6 +795,9 @@ describe('bot: simple giveaway', () => {
     expect(texts('sendMessage').at(-1)).toContain('Ты уже участвуешь');
     await sendText(71, '/start gw');
     expect(await ctx.prisma.giveawayEntry.count()).toBe(2);
+    await press(ADMIN_TG_ID, `a:gw:ls:${giveaway.id}`);
+    expect(texts('sendMessage').at(-1)).toContain('Участники розыгрыша «🧸 Мишка»: 2');
+    expect(texts('sendMessage').at(-1)).toContain('tg://user?id=70');
 
     // Before the time nothing happens; after it the bot draws once and posts the result.
     expect(await ctx.services.giveaways.drawDue(new Date(giveaway.drawAt!.getTime() - 1000))).toBeNull();
@@ -818,6 +821,17 @@ describe('bot: simple giveaway', () => {
     await createEntry(ctx, user);
     expect(battle.id).toBeGreaterThan(0);
     await press(72, 'gw:show');
+    expect(texts('sendMessage').at(-1)).toContain('Ты участвуешь в розыгрыше');
+  });
+
+  it('an entry of the current battle sent before the giveaway counts too', async () => {
+    await openBattle(ctx);
+    await sendText(73, '/start');
+    const user = await ctx.services.users.giveConsent((await ctx.prisma.user.findFirstOrThrow({ where: { telegramId: 73n } })).id);
+    await createEntry(ctx, user);
+    await ctx.prisma.photo.updateMany({ where: { userId: user.id }, data: { createdAt: new Date(Date.now() - 3_600_000) } });
+    await ctx.services.giveaways.create({ prize: 'Мишка', goal: null, friends: 0, drawAt: new Date(Date.now() + 3_600_000), drawText: 'в 20:00', photo: true }, null);
+    await press(73, 'gw:show');
     expect(texts('sendMessage').at(-1)).toContain('Ты участвуешь в розыгрыше');
   });
 
