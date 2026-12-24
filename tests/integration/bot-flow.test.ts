@@ -836,6 +836,18 @@ describe('bot: simple giveaway', () => {
     expect(texts('sendMessage').at(-1)).toContain('Ты участвуешь в розыгрыше');
   });
 
+  it('with the photo condition everyone who sent a photo takes part without pressing the button', async () => {
+    await openBattle(ctx);
+    const giveaway = await ctx.services.giveaways.create({ prize: 'Мишка', goal: null, friends: 0, drawAt: new Date(Date.now() + 3_600_000), drawText: 'в 20:00', photo: true }, null);
+    const authors = [await createUser(ctx), await createUser(ctx), await createUser(ctx)];
+    for (const author of authors) await createEntry(ctx, author);
+    expect((await ctx.services.giveaways.stats(giveaway)).entrants).toBe(3);
+    ctx.telegram.nonMembers.add(Number(authors[0]!.telegramId));
+    ctx.telegram.nonMembers.add(Number(authors[1]!.telegramId));
+    const result = await ctx.services.giveaways.drawDue(new Date(Date.now() + 3_700_000));
+    expect(result!.winner.id).toBe(authors[2]!.id); // unsubscribed authors are skipped
+  });
+
   it('with nobody to draw, admins are told and the giveaway waits', async () => {
     const drawAt = new Date(Date.now() + 60_000);
     const giveaway = await ctx.services.giveaways.create({ prize: 'Мишка', goal: null, friends: 0, drawAt, drawText: 'скоро' }, null);

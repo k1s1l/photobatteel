@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto';
-import type { Giveaway, PrismaClient, User } from '../../generated/prisma/client.js';
+import type { Giveaway, Prisma, PrismaClient, User } from '../../generated/prisma/client.js';
 import type { Locale } from '../../i18n/index.js';
 import { DomainError } from '../../lib/errors.js';
 import { escapeHtml } from '../../lib/format.js';
@@ -92,10 +92,31 @@ export class GiveawayService {
     return this.prisma.user.count({ where: { referredById: userId, referralCountedAt: { gte: giveaway.createdAt } } });
   }
 
+  /**
+   * Entries that meet the photo condition: sent after the start, or in a battle that
+   * was still open or running when the giveaway started (sent before it too).
+   */
+  private photoFilter(giveaway: Giveaway): Prisma.PhotoWhereInput {
+    return {
+      status: { in: [...SUBMITTED] },
+      OR: [
+        { createdAt: { gte: giveaway.createdAt } },
+        { battle: { status: { in: ['SCHEDULED', 'RUNNING'] } } },
+        { battle: { finishedAt: { gte: giveaway.createdAt } } },
+      ],
+    };
+  }
+
   private async entrantIds(giveaway: Giveaway): Promise<number[]> {
     if (giveaway.friendsNeeded === 0) {
       const entries = await this.prisma.giveawayEntry.findMany({ where: { giveawayId: giveaway.id }, select: { userId: true } });
-      return entries.map((entry) => entry.userId);
+      const ids = new Set(entries.map((entry) => entry.userId));
+      // With the photo condition everyone who sent a photo takes part, pressed "Take part" or not (subscription is checked at the draw).
+      if (giveaway.photoRequired) {
+        const authors = await this.prisma.photo.findMany({ where: this.photoFilter(giveaway), select: { userId: true }, distinct: ['userId'] });
+        for (const { userId } of authors) ids.add(userId);
+      }
+      return [...ids];
     }
     const groups = await this.prisma.user.groupBy({
       by: ['referredById'],
@@ -114,7 +135,7 @@ export class GiveawayService {
 
   async stats(giveaway: Giveaway): Promise<GiveawayStats> {
     if (giveaway.friendsNeeded === 0) {
-      return { entrants: await this.prisma.giveawayEntry.count({ where: { giveawayId: giveaway.id } }), inviters: 0, subscribers: await this.subscribers() };
+      return { entrants: (await this.entrantIds(giveaway)).length, inviters: 0, subscribers: await this.subscribers() };
     }
     const groups = await this.prisma.user.groupBy({
       by: ['referredById'],
@@ -222,14 +243,7 @@ export class GiveawayService {
     if (giveaway.friendsNeeded > 0) return { result: 'friends', giveaway };
     if (!(await this.isSubscribed(user))) return { result: 'notSubscribed', giveaway };
     if (giveaway.photoRequired) {
-      // A photo sent after the start, or any entry of the battle that is open or running now (sent before the giveaway too).
-      const sent = await this.prisma.photo.count({
-        where: {
-          userId: user.id,
-          status: { in: [...SUBMITTED] },
-          OR: [{ createdAt: { gte: giveaway.createdAt } }, { battle: { status: { in: ['SCHEDULED', 'RUNNING'] } } }],
-        },
-      });
+      const sent = await this.prisma.photo.count({ where: { userId: user.id, ...this.photoFilter(giveaway) } });
       if (sent === 0) return { result: 'noPhoto', giveaway };
     }
     const created = await this.prisma.giveawayEntry.createMany({ data: [{ giveawayId: giveaway.id, userId: user.id }], skipDuplicates: true });
