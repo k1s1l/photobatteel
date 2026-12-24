@@ -798,6 +798,7 @@ describe('bot: simple giveaway', () => {
     await press(ADMIN_TG_ID, `a:gw:ls:${giveaway.id}`);
     expect(texts('sendMessage').at(-1)).toContain('Участники розыгрыша «🧸 Мишка»: 2');
     expect(texts('sendMessage').at(-1)).toContain('tg://user?id=70');
+    expect(texts('sendMessage').at(-1)).toContain('>Name70</a> @u70');
 
     // Before the time nothing happens; after it the bot draws once and posts the result.
     expect(await ctx.services.giveaways.drawDue(new Date(giveaway.drawAt!.getTime() - 1000))).toBeNull();

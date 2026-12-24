@@ -225,7 +225,11 @@ export function registerGiveawayAdminHandlers(admin: Composer<BotContext>): void
     const { users, total } = await giveaways.entrants(giveaway);
     const g = ctx.locale.giveaway.admin;
     const lines = users.map(
-      (user, i) => `${i + 1}. <a href="tg://user?id=${user.telegramId}">${escapeHtml(displayName(user))}</a>` + (user.username ? ` @${escapeHtml(user.username)}` : ''),
+      (user, i) => {
+        // Profile name as the link, then @username (when both are missing: "👤").
+        const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || '👤';
+        return `${i + 1}. <a href="tg://user?id=${user.telegramId}">${escapeHtml(name)}</a>` + (user.username ? ` @${escapeHtml(user.username)}` : '');
+      },
     );
     const text = `${g.listTitle({ prize: escapeHtml(giveaway.prize), total })}\n\n${lines.length > 0 ? lines.join('\n') : g.listEmpty}` + (total > users.length ? `\n\n${g.listMore(total - users.length)}` : '');
     await respond(ctx, text, { keyboard: inline([[button(ctx.locale.common.back, 'a:gw')]]), forceNew: true });
