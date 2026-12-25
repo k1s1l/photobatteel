@@ -1,6 +1,6 @@
 import type { InlineKeyboardMarkup } from 'telegraf/types';
 import { randomInt } from 'node:crypto';
-import { inAnySlot, sideNumber, sideOf, VOTE_FIELD, VOTE_SELECT, votesOf } from '../duels/sides.js';
+import { entryCount, inAnySlot, sideNumber, sideOf, VOTE_FIELD, VOTE_SELECT, votesOf } from '../duels/sides.js';
 import type { Duel, DuelSide, Payment, PaymentMethod, Photo, Prisma, PrismaClient, User, VotePackage } from '../../generated/prisma/client.js';
 import { DomainError } from '../../lib/errors.js';
 import { escapeHtml, formatCardPrice } from '../../lib/format.js';
@@ -9,7 +9,7 @@ import type { ActivityService } from '../activity/activity.service.js';
 import type { JobScheduler, TelegramGateway } from '../contracts.js';
 import type { NotificationService } from '../notifications/notification.service.js';
 import type { SettingsService } from '../settings/settings.service.js';
-import { spotOffer, spotRules } from '../final-spots/final-spot.service.js';
+import { isFinalRound, spotOffer, spotRules } from '../final-spots/final-spot.service.js';
 import { BankRateLimitError, type BankStatementItem, type BankWebhookEvent, currencyNumericCode, type BankClient } from './monobank.js';
 
 export const STARS_CURRENCY = 'XTR';
@@ -71,6 +71,8 @@ export async function findActiveDuel(db: Db, photoId: number, now: Date = new Da
 
 /** Overtime extensions per pair stage; after that last-minute votes still count but the end stays put. */
 export const MAX_OVERTIMES = 3;
+/** In the final overtime has no count limit: it runs until nobody pays for N minutes, at most this long in all. */
+export const FINAL_OVERTIME_CAP_MINUTES = 30;
 
 /** A transfer that ran out of time is still accepted when the money arrives within a day. */
 const LATE_TRANSFER_MS = 24 * 60 * 60_000;
@@ -143,15 +145,31 @@ export class PaymentService {
    * so the payment can land, but only votes that arrive use up an extension.
    */
   private async extendNearEnd(db: Db, duel: Duel, count = true): Promise<void> {
-    const overtimeMs = (this.options.overtimeMinutes ?? 0) * 60_000;
+    const minutes = await this.overtimeMinutes();
+    const overtimeMs = minutes * 60_000;
     const now = Date.now();
     if (overtimeMs <= 0 || !duel.endsAt || duel.endsAt.getTime() - now >= overtimeMs) return;
     const endsAt = new Date(now + overtimeMs);
+    // The final runs until nobody pays for N minutes (at most FINAL_OVERTIME_CAP_MINUTES more); other pairs get MAX_OVERTIMES.
+    const limit = (await this.isFinal(db, duel)) ? Math.max(MAX_OVERTIMES, Math.floor(FINAL_OVERTIME_CAP_MINUTES / minutes)) : MAX_OVERTIMES;
     const extended = await db.duel.updateMany({
-      where: { id: duel.id, status: 'ACTIVE', stage: duel.stage, endsAt: { lt: endsAt }, overtimes: { lt: MAX_OVERTIMES } },
+      where: { id: duel.id, status: 'ACTIVE', stage: duel.stage, endsAt: { lt: endsAt }, overtimes: { lt: limit } },
       data: { endsAt, ...(count ? { overtimes: { increment: 1 } } : {}) },
     });
     if (extended.count > 0) this.pendingOvertime.push({ duelId: duel.id, stage: duel.stage, endsAt });
+  }
+
+  /** Overtime length: the admin's choice, else OVERTIME_MINUTES. */
+  async overtimeMinutes(): Promise<number> {
+    const chosen = (await this.settings.get()).overtimeMinutes;
+    return chosen ?? this.options.overtimeMinutes ?? 0;
+  }
+
+  private async isFinal(db: Db, duel: Duel): Promise<boolean> {
+    const battle = await db.battle.findUnique({ where: { id: duel.battleId }, select: { finalSize: true } });
+    if (!battle) return false;
+    const duels = await db.duel.findMany({ where: { battleId: duel.battleId, round: duel.round } });
+    return isFinalRound(battle, duels.reduce((sum, d) => sum + entryCount(d), 0));
   }
 
   /** Somebody started paying for an entry: its pair must not close before the payment can count. */

@@ -73,6 +73,8 @@ const ADMIN_ALERT_INTERVAL_MS = 30 * 60_000;
 const PUBLISH_REMINDER_MS = 10 * 60_000;
 /** A pair waiting for a card transfer stays open 5 minutes at a time, at most 30 minutes after "I paid". */
 const TRANSFER_HOLD_STEP_MS = 5 * 60_000;
+/** How long a pair waits for a card payment that was ordered but not paid yet (buyers are told). */
+export const PAYMENT_WAIT_MS = 5 * 60_000;
 
 export interface BattleOptions {
   timeZone: string;
@@ -1520,26 +1522,38 @@ export class BattleService {
 
   /**
    * A card transfer for an entry of this pair is being paid or waits for an
-   * admin: the pair stays open (5 more minutes at a time, at most 30 minutes
-   * after "I paid"), so the votes count where they were meant to.
+   * admin: the pair stays open, so the votes count where they were meant to.
+   * "I paid" pressed: the pair waits until the bank or an admin decides. An order
+   * not paid yet holds the pair for PAYMENT_WAIT_MS after it was made, and only a
+   * buyer's first order for the pair does (the buyer is warned) — opening order
+   * after order cannot keep a pair open.
    */
   private async holdForTransfer(duelId: number, now: Date): Promise<boolean> {
     const duel = await this.prisma.duel.findUnique({ where: { id: duelId } });
     if (duel?.status !== 'ACTIVE') return false;
-    const pending = await this.prisma.payment.findFirst({
-      where: {
-        method: 'TRANSFER',
-        targetPhotoId: { in: entriesOf(duel).map((entry) => entry.photoId) },
-        OR: [
-          // "I paid" was pressed: the pair waits until the bank or an admin decides — however long it takes.
-          { status: 'CLAIMED' },
-          { status: 'PENDING', expiresAt: { gt: now } },
-        ],
-      },
-      orderBy: { id: 'asc' },
-    });
+    const photoIds = entriesOf(duel).map((entry) => entry.photoId);
+    const claimed = await this.prisma.payment.findFirst({ where: { method: 'TRANSFER', targetPhotoId: { in: photoIds }, status: 'CLAIMED' }, orderBy: { id: 'asc' } });
+    let pending = claimed;
+    if (!pending) {
+      const fresh = await this.prisma.payment.findMany({
+        where: { method: 'TRANSFER', targetPhotoId: { in: photoIds }, status: 'PENDING', createdAt: { gt: new Date(now.getTime() - PAYMENT_WAIT_MS) } },
+        orderBy: { id: 'asc' },
+      });
+      for (const order of fresh) {
+        const earlier = await this.prisma.payment.count({
+          where: { method: 'TRANSFER', userId: order.userId, targetPhotoId: { in: photoIds }, id: { lt: order.id }, status: { not: 'PAID' }, ...(duel.postedAt ? { createdAt: { gte: duel.postedAt } } : {}) },
+        });
+        if (earlier === 0) {
+          pending = order;
+          break;
+        }
+      }
+    }
     if (!pending) return false;
-    const endsAt = new Date(now.getTime() + TRANSFER_HOLD_STEP_MS);
+    // Not paid yet: the pair waits until PAYMENT_WAIT_MS after the order, no longer.
+    const until = pending.status === 'PENDING' ? pending.createdAt.getTime() + PAYMENT_WAIT_MS : now.getTime() + TRANSFER_HOLD_STEP_MS;
+    if (until <= now.getTime()) return false;
+    const endsAt = new Date(Math.min(until, now.getTime() + TRANSFER_HOLD_STEP_MS));
     const held = await this.prisma.duel.updateMany({ where: { id: duel.id, status: 'ACTIVE', stage: duel.stage }, data: { endsAt } });
     if (held.count === 0) return false;
     await this.scheduler.scheduleTickAt(endsAt, `hold-${duel.id}-${endsAt.getTime()}`);

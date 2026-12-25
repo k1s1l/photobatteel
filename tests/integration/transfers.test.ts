@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { ru } from '../../src/i18n/locales/ru.js';
 import type { User } from '../../src/generated/prisma/client.js';
 import type { BankClient, BankStatementItem } from '../../src/modules/payments/monobank.js';
 import { ADMIN_TG_ID, createAdmin, createEntry, createTestContext, createUser, openBattle, postPendingDuels, startBattle, type TestContext } from '../helpers/context.js';
@@ -178,6 +179,35 @@ describe('transfer orders', () => {
     // With nothing pending the pair closes as usual.
     await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: new Date(Date.now() - 1000) } });
     await ctx.services.battles.tick();
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('FINISHED');
+  });
+
+  it('an order not paid yet holds its pair 5 minutes from the order, once per buyer; the buyer is warned', async () => {
+    await createAdmin(ctx);
+    await enableTransfers(false);
+    const battle = await openBattle(ctx);
+    await createEntry(ctx, await createUser(ctx));
+    await createEntry(ctx, await createUser(ctx));
+    await startBattle(ctx, battle.id);
+    await postPendingDuels(ctx);
+    const duel = await ctx.prisma.duel.findFirstOrThrow();
+    const [pack] = await ctx.services.payments.listPackages(true);
+    const first = await ctx.services.payments.createTransfer(buyer, pack!.id, duel.photoAId);
+    expect(ru.payments.transferInstructions({ amount: '20 ₴', code: 'PB1', details: '', minutes: 15, automatic: true, link: true })).toContain('5 минут');
+    const ordered = Date.now();
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: new Date(ordered - 1000), votesA: 1 } });
+
+    // Time is up 1 s after the order: the pair waits until 5 minutes after the order.
+    await ctx.services.battles.tick(new Date(ordered + 1000));
+    const held = await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } });
+    expect(held.status).toBe('ACTIVE');
+    expect(held.endsAt!.getTime()).toBeLessThanOrEqual(ordered + 5 * 60_000 + 1000);
+
+    // Not paid in 5 minutes; a second order by the same buyer does not hold the pair again.
+    await ctx.prisma.payment.update({ where: { id: first.payment.id }, data: { status: 'CANCELLED' } });
+    const second = await ctx.services.payments.createTransfer(buyer, pack!.id, duel.photoAId);
+    await ctx.prisma.payment.update({ where: { id: second.payment.id }, data: { createdAt: new Date(ordered + 5 * 60_000) } });
+    await ctx.services.battles.tick(new Date(ordered + 5 * 60_000 + 2000));
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('FINISHED');
   });
 

@@ -35,6 +35,7 @@ export type SettingsPatch = Partial<
     | 'endReminderMinutes'
     | 'earlyReminderMinutes'
     | 'boostVotes'
+    | 'overtimeMinutes'
     | 'byeGoal'
     | 'prizeBase'
     | 'prizeThreshold'

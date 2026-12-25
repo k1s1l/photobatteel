@@ -393,6 +393,8 @@ model BotSettings {
   earlyReminderMinutes Int    @default(30)
   /// Votes for boosting the channel, per boost (0 = off)
   boostVotes         Int      @default(5)
+  /// Overtime: a vote in the last N minutes moves the end to N minutes from then (0 = off, null = OVERTIME_MINUTES)
+  overtimeMinutes    Int?
   /// An entry left without a pair must get this many votes to advance (0 = advances automatically)
   byeGoal            Int      @default(20)
   prizeEnabled       Boolean  @default(false)

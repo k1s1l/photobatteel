@@ -130,7 +130,12 @@ describe('overtime', () => {
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('ACTIVE');
   });
   it('extends at most 3 times per stage, and opening an invoice does not use up an extension', async () => {
-    const duel = await activeDuel();
+    // Four entries: round 1 is not the final.
+    const battle = await openBattle(ctx);
+    for (let i = 0; i < 4; i++) await createEntry(ctx, await createUser(ctx));
+    await startBattle(ctx, battle.id);
+    await postPendingDuels(ctx);
+    const duel = await ctx.prisma.duel.findFirstOrThrow({ where: { status: 'ACTIVE' }, orderBy: { position: 'asc' } });
     const user = await createUser(ctx);
     await ctx.prisma.user.update({ where: { id: user.id }, data: { voteBalance: 10 } });
     const fresh = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
@@ -161,6 +166,35 @@ describe('overtime', () => {
     // Neither does an invoice extend it any more.
     await ctx.services.payments.createInvoice(fresh, pack!.id, 'STARS', duel.photoAId);
     expect((await current()).endsAt).toEqual(end);
+  });
+});
+
+describe('overtime in the final and the admin switch', () => {
+  it('the final goes on until nobody pays for 5 minutes, at most 30 minutes more', async () => {
+    const duel = await activeDuel(); // two entries: this pair is the final
+    const user = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 20 } });
+    const current = async () => ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } });
+    for (let i = 1; i <= 6; i++) {
+      await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: new Date(Date.now() + 30_000) } });
+      await ctx.services.payments.spendVotes(user, duel.photoAId, 1);
+      expect((await current()).overtimes).toBe(i);
+    }
+    // 6 × 5 minutes = 30: no more.
+    const end = new Date(Date.now() + 30_000);
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: end } });
+    await ctx.services.payments.spendVotes(user, duel.photoAId, 1);
+    expect((await current()).endsAt).toEqual(end);
+  });
+
+  it('the admin turns overtime off: a last-second vote does not move the end', async () => {
+    await ctx.services.settings.update({ overtimeMinutes: 0 }, null);
+    expect(await ctx.services.payments.overtimeMinutes()).toBe(0);
+    const duel = await activeDuel();
+    const user = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 5 } });
+    const end = new Date(Date.now() + 30_000);
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: end } });
+    await ctx.services.payments.spendVotes(user, duel.photoAId, 1);
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).endsAt).toEqual(end);
   });
 });
 

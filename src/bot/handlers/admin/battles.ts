@@ -66,6 +66,7 @@ async function showBattles(ctx: BotContext): Promise<void> {
   const reminders = await ctx.deps.services.settings.get();
   rows.push([button(a.endReminderButton(reminders.endReminderMinutes, reminders.earlyReminderMinutes), 'a:bt:rem')]);
   rows.push([button(a.boostVotesButton(reminders.boostVotes), 'a:bt:boost')]);
+  rows.push([button(a.overtimeButton(await ctx.deps.services.payments.overtimeMinutes()), 'a:bt:ot')]);
   rows.push([button(a.byeGoalButton((await ctx.deps.services.settings.get()).byeGoal), 'a:bt:bg')]);
   if (current) rows.push([button(a.battleCancel, `a:bt:cancel:${current.id}`)]);
   else rows.push([button(a.battleCreate, 'a:bt:new')]);
@@ -349,6 +350,16 @@ export function registerBattleHandlers(admin: Composer<BotContext>): void {
     const [early, main] = steps[(at + 1) % steps.length] ?? [30, 10];
     await settings.update({ earlyReminderMinutes: early, endReminderMinutes: main }, adminUserId(ctx));
     await answer(ctx, ctx.locale.admin.endReminderSaved(main, early), true);
+    await showBattles(ctx);
+  });
+
+  // ⏱ Overtime: off → 3 → 5 minutes.
+  admin.action('a:bt:ot', async (ctx) => {
+    const steps = [0, 3, 5];
+    const current = await ctx.deps.services.payments.overtimeMinutes();
+    const next = steps[(steps.indexOf(current) + 1) % steps.length] ?? 3;
+    await ctx.deps.services.settings.update({ overtimeMinutes: next }, adminUserId(ctx));
+    await answer(ctx, ctx.locale.admin.overtimeSaved(next), true);
     await showBattles(ctx);
   });
 
