@@ -240,6 +240,32 @@ describe('growing prize', () => {
     expect(texts.some((t) => t.includes('Приз к выплате') && t.includes('350⭐'))).toBe(true);
   });
 
+  it('edits again the pairs whose prize row fell behind (an edit Telegram refused is retried)', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
+    const duel = await activeDuel();
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).prizeShown).toBe('100:0');
+    const buyer = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 100 } });
+    await ctx.services.payments.spendVotes(buyer, duel.photoAId, 20);
+
+    const t0 = Date.now() + 1000;
+    ctx.scheduler.voteRefreshes.length = 0;
+    await ctx.services.battles.tick(new Date(t0));
+    expect(ctx.scheduler.voteRefreshes).toContain(duel.id);
+    // The refresh job failed (Telegram refused): the pair still shows the old prize, so it is scheduled again later.
+    ctx.scheduler.voteRefreshes.length = 0;
+    await ctx.services.battles.tick(new Date(t0 + 30_000));
+    expect(ctx.scheduler.voteRefreshes).not.toContain(duel.id); // not more often than every 2 minutes
+    await ctx.services.battles.tick(new Date(t0 + 3 * 60_000));
+    expect(ctx.scheduler.voteRefreshes).toContain(duel.id);
+
+    // Once the edit went through, nothing more is scheduled.
+    await ctx.services.battles.refreshButtons(duel.id);
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).prizeShown).toBe('110:0');
+    ctx.scheduler.voteRefreshes.length = 0;
+    await ctx.services.battles.tick(new Date(t0 + 6 * 60_000));
+    expect(ctx.scheduler.voteRefreshes).not.toContain(duel.id);
+  });
+
   it('shows nothing when switched off', async () => {
     const duel = await activeDuel();
     expect(await ctx.services.battles.prizeState(duel.battleId)).toBeNull();

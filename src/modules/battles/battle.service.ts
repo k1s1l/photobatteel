@@ -33,6 +33,11 @@ const FALLBACK_TEXT = '👇';
 /** How often the prize row under all pairs may be updated. */
 const PRIZE_REFRESH_MS = 2 * 60_000;
 
+/** What the prize row shows, to tell pairs that are behind ("stars:left"; null = no row). */
+function prizeKey(prize: PrizeState | null): string | null {
+  return prize ? `${prize.stars}:${prize.left}` : null;
+}
+
 type DuelWithPhotos = Duel & { photoA: Photo; photoB: Photo | null; photoC: Photo | null; photoD: Photo | null; photoE: Photo | null; photoF: Photo | null; photoG: Photo | null; photoH: Photo | null; battle: Battle };
 
 /** Entries of a duel with their photos, in slot order. */
@@ -627,7 +632,7 @@ export class BattleService {
     }
     const activated = await this.prisma.duel.updateMany({
       where: { id: duel.id, status: 'READY', stage },
-      data: { status: 'ACTIVE', postedAt: now, endsAt, messageId: buttonsMessageId, mediaMessageIds: [post.messageId, ...extraMessageIds], stackedButtons: stacked },
+      data: { status: 'ACTIVE', postedAt: now, endsAt, messageId: buttonsMessageId, mediaMessageIds: [post.messageId, ...extraMessageIds], stackedButtons: stacked, prizeShown: prizeKey(prize) },
     });
     if (activated.count === 0) {
       // Another item of the same album won the race: keep only its buttons.
@@ -1323,21 +1328,26 @@ export class BattleService {
   }
 
   /**
-   * Every pair of a running battle shows the prize; when it changed, all of them are
-   * updated — at most once in PRIZE_REFRESH_MS, so dozens of posts are not edited on every vote.
+   * Every pair of a running battle shows the prize. Each pair remembers what its
+   * buttons show; pairs behind the current prize are edited again — at most once in
+   * PRIZE_REFRESH_MS per battle, so dozens of posts are not edited on every vote, and
+   * an edit Telegram refused (too many edits at once) is retried on a later tick.
    */
   private async refreshPrize(now: Date): Promise<void> {
     const enabled = !!prizeRules(await this.settings.get());
-    const running = await this.prisma.battle.findMany({ where: { status: 'RUNNING', ...(enabled ? {} : { prizeShown: { not: null } }) } });
+    const running = await this.prisma.battle.findMany({ where: { status: 'RUNNING' } });
     for (const battle of running) {
-      // Switched off: the row disappears from the pairs once.
+      if (battle.prizeShownAt && now.getTime() - battle.prizeShownAt.getTime() < PRIZE_REFRESH_MS) continue;
       const prize = enabled ? await this.prizeState(battle.id) : null;
-      const shown = prize ? `${prize.stars}:${prize.left}` : null;
-      if (shown === battle.prizeShown) continue;
-      if (shown && battle.prizeShownAt && now.getTime() - battle.prizeShownAt.getTime() < PRIZE_REFRESH_MS) continue;
+      const shown = prizeKey(prize);
+      // Switched off: only pairs still showing the row are edited (once).
+      const stale = await this.prisma.duel.findMany({
+        where: { battleId: battle.id, status: 'ACTIVE', messageId: { not: null }, ...(shown === null ? { prizeShown: { not: null } } : { OR: [{ prizeShown: null }, { prizeShown: { not: shown } }] }) },
+        select: { id: true },
+      });
+      if (stale.length === 0) continue;
       await this.prisma.battle.update({ where: { id: battle.id }, data: { prizeShown: shown, prizeShownAt: now } });
-      const open = await this.prisma.duel.findMany({ where: { battleId: battle.id, status: 'ACTIVE', messageId: { not: null } }, select: { id: true } });
-      for (const duel of open) await this.scheduler.scheduleVoteRefresh(duel.id);
+      for (const duel of stale) await this.scheduler.scheduleVoteRefresh(duel.id);
     }
   }
 
@@ -1346,6 +1356,7 @@ export class BattleService {
     const duel = await this.prisma.duel.findUnique({ where: { id: duelId } });
     if (!duel?.messageId || duel.status !== 'ACTIVE') return;
     const settings = await this.settings.get();
+    const prize = prizeRules(settings) ? await this.prizeState(duel.battleId) : null;
     try {
       const keyboard = activeDuelKeyboard(
         this.locale,
@@ -1355,7 +1366,7 @@ export class BattleService {
           votes: voteList(duel),
           stacked: duel.stackedButtons,
           goal: duel.goal,
-          prize: await this.prizeState(duel.battleId),
+          prize,
           ...(duel.endsAt ? { endsAt: this.time(duel.endsAt) } : {}),
         },
         settings.paidVotesEnabled,
@@ -1364,6 +1375,7 @@ export class BattleService {
     } catch (error) {
       if (classifyTelegramError(error).kind !== 'not_modified') throw error;
     }
+    await this.prisma.duel.update({ where: { id: duel.id }, data: { prizeShown: prizeKey(prize) } });
   }
 
   /** Link to the latest channel post of an entry, if it was published. */

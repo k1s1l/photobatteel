@@ -302,6 +302,8 @@ model Duel {
   endAlerts        Int        @default(0)
   /// The stage whose participants got the early reminder ("30 minutes left")
   earlyRemindedStage Int?
+  /// The prize row this pair's buttons show ("stars:left"); pairs left behind are edited again
+  prizeShown       String?
   /// Overtime extensions given in the current stage (capped, reset with each stage)
   overtimes        Int        @default(0)
   /// Bot message with the vote buttons, posted as a reply under the admin's channel post
