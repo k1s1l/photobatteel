@@ -133,6 +133,8 @@ model User {
   photosPublished Int       @default(0)
   votesReceived   Int       @default(0)
   voteBalance     Int       @default(0) // purchased votes not spent yet
+  /// The part of voteBalance that was a gift (friends, boosts): spent first, never grows the prize
+  bonusBalance    Int       @default(0)
   /// Invited by this user (start=ref_…); counted once the friend votes in the channel
   referredById      Int?
   referredBy        User?     @relation("Referrals", fields: [referredById], references: [id], onDelete: SetNull)
@@ -521,6 +523,8 @@ model Payment {
   bankSender       String?
   expiresAt        DateTime?
   claimedAt        DateTime?
+  /// The buyer was reminded once that the order is not paid
+  remindedAt       DateTime?
   reviewRequestedAt DateTime?    // admins were asked to check it manually
   confirmedById    Int?          // admin who confirmed or rejected it manually
   /// Set when the payment buys a place in this battle's final (votes = 0)
@@ -548,6 +552,10 @@ model PaidVote {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   amount    Int
   paymentId Int?
+  /// Gift votes (friends, boosts) given from the balance: they do not grow the prize
+  bonus     Boolean  @default(false)
+  /// Returned to the buyer's balance (the pair went to a tiebreak)
+  refunded  Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([photoId])

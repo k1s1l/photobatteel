@@ -129,7 +129,7 @@ describe('overtime', () => {
     await ctx.services.battles.tick(new Date(before + 2 * 60_000));
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('ACTIVE');
   });
-  it('extends an ordinary pair as long as votes come (at most 30 minutes), and opening an invoice does not use up an extension', async () => {
+  it('extends an ordinary pair as long as votes come (at most 30 minutes); opening an invoice counts too', async () => {
     // Four entries: round 1 is not the final.
     const battle = await openBattle(ctx);
     for (let i = 0; i < 4; i++) await createEntry(ctx, await createUser(ctx));
@@ -146,13 +146,13 @@ describe('overtime', () => {
     };
     const current = async () => ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } });
 
-    // An invoice holds the pair open but is not counted.
+    // An invoice holds the pair open and counts like a vote: opening invoices cannot keep a pair open for free.
     await nearEnd();
     const [pack] = await ctx.services.payments.listPackages(true);
     await ctx.services.payments.createInvoice(fresh, pack!.id, 'STARS', duel.photoAId);
-    expect((await current()).overtimes).toBe(0);
+    expect((await current()).overtimes).toBe(1);
 
-    for (let i = 1; i <= 6; i++) {
+    for (let i = 2; i <= 6; i++) {
       await nearEnd();
       await ctx.services.payments.spendVotes(fresh, duel.photoAId, 1);
       expect((await current()).overtimes).toBe(i);
@@ -305,6 +305,34 @@ describe('growing prize', () => {
     expect(await ctx.services.battles.prizeState(duel.battleId)).toBeNull();
     await ctx.services.battles.refreshButtons(duel.id);
     expect(JSON.stringify(ctx.telegram.callsOf('editMessageReplyMarkup').at(-1)!.args[1])).not.toContain('Приз');
+  });
+});
+
+describe('gift votes, tiebreaks and reminders', () => {
+  it('gift votes from the balance count in the pair but not in the prize, and go first', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
+    const duel = await activeDuel();
+    const user = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 10, bonusBalance: 4 } });
+    await ctx.services.payments.spendVotes(user, duel.photoAId, 6);
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).votesA).toBe(6);
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ paidVotes: 2, stars: 101 });
+    expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ voteBalance: 4, bonusBalance: 0 });
+  });
+
+  it('a tie gives the bought votes back to the buyers and the prize forgets them', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
+    const duel = await activeDuel();
+    const a = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 5 } });
+    const b = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 5, bonusBalance: 5 } });
+    await ctx.services.payments.spendVotes(a, duel.photoAId, 5);
+    await ctx.services.payments.spendVotes(b, duel.photoBId!, 5);
+    await expireDuels(ctx);
+    const after = await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } });
+    expect(after.stage).toBe(1);
+    expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ voteBalance: 5, bonusBalance: 0 });
+    expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: b.id } })).toMatchObject({ voteBalance: 5, bonusBalance: 5 });
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ paidVotes: 0 });
+    expect(ctx.telegram.callsOf('sendMessage').some((c) => String(c.args[0]).includes('вернулись на баланс'))).toBe(true);
   });
 });
 

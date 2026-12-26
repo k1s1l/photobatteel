@@ -23,6 +23,16 @@ export class NotificationService {
     private readonly logger: Logger,
   ) {}
 
+  /** The language a user gets messages in (for buttons built outside the text). */
+  localeFor(recipient: Recipient): Locale {
+    return getLocale(recipient.languageCode ?? this.defaultLanguage);
+  }
+
+  /** "@owner" for buyers and winners to write to, or null. */
+  async contact(): Promise<string | null> {
+    return this.admins.contact();
+  }
+
   async notifyUser(recipient: Recipient, build: TextBuilder, options: SendOptions = { parseMode: 'HTML' }): Promise<boolean> {
     const chatId = Number(recipient.telegramId);
     try {

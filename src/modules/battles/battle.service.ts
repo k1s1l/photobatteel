@@ -944,7 +944,21 @@ export class BattleService {
           where: { id: duelId, status: 'ACTIVE', stage },
           data: { status: 'PENDING', stage: stage + 1, ...ZERO_VOTES, endsAt: null, overtimes: 0 },
         });
-        return updated.count ? { kind: 'tiebreak' as const, duel } : null;
+        if (!updated.count) return null;
+        // The re-vote starts from zero: votes bought for this stage go back to the buyers' balance.
+        const bought = await tx.paidVote.findMany({ where: { duelId, stage, refunded: false } });
+        const back = new Map<number, { votes: number; bonus: number }>();
+        for (const vote of bought) {
+          const sum = back.get(vote.userId) ?? { votes: 0, bonus: 0 };
+          sum.votes += vote.amount;
+          if (vote.bonus) sum.bonus += vote.amount;
+          back.set(vote.userId, sum);
+        }
+        if (bought.length > 0) await tx.paidVote.updateMany({ where: { id: { in: bought.map((v) => v.id) } }, data: { refunded: true } });
+        for (const [userId, sum] of back) {
+          await tx.user.update({ where: { id: userId }, data: { voteBalance: { increment: sum.votes }, bonusBalance: { increment: sum.bonus } } });
+        }
+        return { kind: 'tiebreak' as const, duel, refunds: [...back.entries()] };
       }
       const winner = leaders.map((entry) => entry.photo).reduce((a, b) => earlierEntry(a, b));
       const losers = photosOf(duel)
@@ -962,6 +976,10 @@ export class BattleService {
 
     if (outcome.kind === 'tiebreak') {
       await this.closeButtons(outcome.duel, 'tie');
+      for (const [userId, sum] of outcome.refunds) {
+        const buyer = await this.prisma.user.findUnique({ where: { id: userId } });
+        if (buyer) await this.notifications.notifyUser(buyer, (l) => l.battle.tieRefund({ votes: sum.votes, balance: buyer.voteBalance }));
+      }
       await this.scheduler.enqueueDuelPrepare(duelId, stage + 1);
       return;
     }
@@ -1116,8 +1134,9 @@ export class BattleService {
         this.logger.error({ err: error, battleId }, 'Failed to prepare the winner post');
       }
     }
-    await this.notifications.notifyUser(winnerPhoto.user, (l) => l.battle.winnerDm(escapeHtml(finished.title)));
     const prize = await this.prizeState(battleId);
+    const contact = await this.notifications.contact();
+    await this.notifications.notifyUser(winnerPhoto.user, (l) => l.battle.winnerDm(escapeHtml(finished.title)) + (prize ? l.battle.winnerPrize({ stars: prize.stars, contact }) : ''));
     if (prize) {
       const who = escapeHtml([winnerPhoto.user.firstName, winnerPhoto.user.username ? `@${winnerPhoto.user.username}` : ''].filter(Boolean).join(' '));
       await this.notifications.notifyAdmins((l) => l.admin.prize.toPay({ battle: escapeHtml(finished.title), who, stars: prize.stars, paid: prize.paidVotes }), { parseMode: 'HTML' });
@@ -1325,7 +1344,7 @@ export class BattleService {
   async prizeState(battleId: number): Promise<PrizeState | null> {
     const rules = prizeRules(await this.settings.get());
     if (!rules) return null;
-    const paid = await this.prisma.paidVote.aggregate({ where: { duel: { battleId } }, _sum: { amount: true } });
+    const paid = await this.prisma.paidVote.aggregate({ where: { duel: { battleId }, bonus: false, refunded: false }, _sum: { amount: true } });
     return prizeFor(paid._sum.amount ?? 0, rules);
   }
 

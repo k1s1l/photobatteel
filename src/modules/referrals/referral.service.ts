@@ -86,7 +86,7 @@ export class ReferralService {
       if (due <= 0) return { inviter, rewarded: 0 };
       const rewarded = await tx.user.update({
         where: { id: inviter.id },
-        data: { voteBalance: { increment: due * BONUS_VOTES }, referralRewards: { increment: due } },
+        data: { voteBalance: { increment: due * BONUS_VOTES }, bonusBalance: { increment: due * BONUS_VOTES }, referralRewards: { increment: due } },
       });
       await this.activity.log({ action: 'SETTINGS_UPDATED', userId: inviter.id, entityType: 'User', entityId: inviter.id, details: { referralBonus: due * BONUS_VOTES } }, tx);
       return { inviter: rewarded, rewarded: due * BONUS_VOTES };

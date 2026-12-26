@@ -89,6 +89,13 @@ export class AdminService {
     return true;
   }
 
+  /** Who buyers and winners write to: an owner with a @username, else any admin with one. */
+  async contact(): Promise<string | null> {
+    const admins = await this.prisma.admin.findMany({ where: { isActive: true, user: { username: { not: null } } }, include: { user: true }, orderBy: [{ role: 'asc' }, { id: 'asc' }] });
+    const first = admins.find((a) => a.role === 'OWNER') ?? admins[0];
+    return first?.user?.username ? `@${first.user.username}` : null;
+  }
+
   async listAdminTelegramIds(): Promise<number[]> {
     return [...(await this.activeIds())].map(Number);
   }

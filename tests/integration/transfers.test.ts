@@ -211,6 +211,20 @@ describe('transfer orders', () => {
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('FINISHED');
   });
 
+  it('an unpaid order gets one reminder after 5 minutes, with "Pay with Stars"', async () => {
+    await enableTransfers(true);
+    const packs = await ctx.services.payments.listPackages(true);
+    const pack = packs.find((p) => p.starsEnabled)!;
+    const order = await ctx.services.payments.createTransfer(buyer, pack.id, null);
+    await ctx.services.payments.expireTransfers(new Date(Date.now() + 60_000));
+    expect(dmTo(buyer).some((t) => t.includes('ещё не оплачен'))).toBe(false);
+    await ctx.services.payments.expireTransfers(new Date(Date.now() + 6 * 60_000));
+    await ctx.services.payments.expireTransfers(new Date(Date.now() + 7 * 60_000));
+    expect(dmTo(buyer).filter((t) => t.includes('ещё не оплачен') && t.includes(order.payment.code!))).toHaveLength(1);
+    const call = ctx.telegram.callsOf('sendMessage').find((c) => String(c.args[0]).includes('ещё не оплачен'))!;
+    expect(JSON.stringify(call.args[1])).toContain(`pay:s:${pack.id}:0`);
+  });
+
   it('a buyer whose "I paid" was false does not hold pairs any more that day', async () => {
     await createAdmin(ctx);
     await enableTransfers(true);

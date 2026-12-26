@@ -54,7 +54,7 @@ export class BoostService {
       });
       if (created.count === 0) return { status: 'already' as const, boosts: active.length };
       const votes = created.count * perBoost;
-      const updated = await tx.user.update({ where: { id: user.id }, data: { voteBalance: { increment: votes } } });
+      const updated = await tx.user.update({ where: { id: user.id }, data: { voteBalance: { increment: votes }, bonusBalance: { increment: votes } } });
       return { status: 'rewarded' as const, boosts: created.count, votes, balance: updated.voteBalance };
     });
   }

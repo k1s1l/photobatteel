@@ -78,6 +78,8 @@ async function showPacksForSide(ctx: BotContext, duel: Duel, letter: DuelSide): 
   const balance = currentUser(ctx).voteBalance;
   const rows = await packButtons(ctx, photoId)();
   const spend = SPEND_STEPS.filter((amount) => amount <= balance).map((amount) => button(ctx.locale.payments.spendButton(amount), `pay:spend:${photoId}:${amount}`));
+  // "Give all": the whole balance in one press (more than the biggest step).
+  if (balance > SPEND_STEPS[SPEND_STEPS.length - 1]!) rows.unshift([button(ctx.locale.payments.spendAllButton(balance), `pay:spend:${photoId}:${balance}`)]);
   if (spend.length > 0) rows.unshift(spend);
   await ctx.reply(ctx.locale.payments.menuForSide({ side, round: duel.round, duel: duel.position, balance }), {
     parse_mode: 'HTML',
@@ -117,7 +119,7 @@ export async function sendTransferOrder(ctx: BotContext, order: { payment: Payme
 export function registerPaymentHandlers(bot: Telegraf<BotContext>): void {
   bot.hears(allTranslations((l) => l.menu.votes), showVotesMenu);
   bot.command('votes', showVotesMenu);
-  bot.command('paysupport', (ctx) => ctx.reply(ctx.locale.payments.support, { parse_mode: 'HTML' }));
+  bot.command('paysupport', async (ctx) => ctx.reply(ctx.locale.payments.support(await ctx.deps.services.notifications.contact()), { parse_mode: 'HTML' }));
   bot.command('terms', (ctx) => ctx.reply(ctx.locale.payments.terms, { parse_mode: 'HTML' }));
 
   bot.action(/^pay:side:(\d+):([a-h])$/, async (ctx) => {

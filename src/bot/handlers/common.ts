@@ -93,6 +93,11 @@ export function registerCommonHandlers(bot: Telegraf<BotContext>): void {
         maxSizeMb: ctx.deps.env.MAX_PHOTO_SIZE_MB,
         maxVideoSec: ctx.deps.env.MAX_VIDEO_DURATION_SECONDS,
         moderation: settings.moderationEnabled,
+        byeGoal: settings.byeGoal,
+        paid: settings.paidVotesEnabled,
+        overtime: await ctx.deps.services.payments.overtimeMinutes(),
+        prize: await prizeLabel(ctx),
+        contact: await ctx.deps.services.notifications.contact(),
       }),
       { parse_mode: 'HTML' },
     );

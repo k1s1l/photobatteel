@@ -9,6 +9,7 @@ import type { ActivityService } from '../activity/activity.service.js';
 import type { JobScheduler, TelegramGateway } from '../contracts.js';
 import type { NotificationService } from '../notifications/notification.service.js';
 import type { SettingsService } from '../settings/settings.service.js';
+import type { Locale } from '../../i18n/index.js';
 import { spotOffer, spotRules } from '../final-spots/final-spot.service.js';
 import { BankRateLimitError, type BankStatementItem, type BankWebhookEvent, currencyNumericCode, type BankClient } from './monobank.js';
 
@@ -75,6 +76,8 @@ export const OVERTIME_CAP_MINUTES = 30;
 
 /** A transfer that ran out of time is still accepted when the money arrives within a day. */
 const LATE_TRANSFER_MS = 24 * 60 * 60_000;
+/** An unpaid card order gets one reminder this long after it was made. */
+const UNPAID_REMINDER_MS = 5 * 60_000;
 
 /** Expired (not rejected by an admin) transfer orders that may still be paid. */
 function lateTransfers(now: Date = new Date()): Prisma.PaymentWhereInput {
@@ -169,7 +172,8 @@ export class PaymentService {
     if (targetPhotoId === null) return;
     const active = await findActiveDuel(this.prisma, targetPhotoId);
     if (!active) return;
-    await this.extendNearEnd(this.prisma, active.duel, false);
+    // Counted like a paid vote: opening invoices without paying cannot keep a pair open past the cap.
+    await this.extendNearEnd(this.prisma, active.duel);
     await this.scheduleOvertime();
   }
 
@@ -391,12 +395,18 @@ export class PaymentService {
       const photo = await tx.photo.findUnique({ where: { id: photoId } });
       const active = photo ? await findActiveDuel(tx, photoId) : null;
       if (!photo || !active) throw new DomainError('VOTING_CLOSED');
-      const debited = await tx.user.updateMany({ where: { id: user.id, voteBalance: { gte: amount } }, data: { voteBalance: { decrement: amount } } });
-      if (debited.count === 0) {
-        const current = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
-        throw new DomainError('INSUFFICIENT_BALANCE', { balance: current.voteBalance });
-      }
-      const votes = await this.applyVotes(tx, photo, active.duel, active.side, user.id, amount, null);
+      const current = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
+      if (current.voteBalance < amount) throw new DomainError('INSUFFICIENT_BALANCE', { balance: current.voteBalance });
+      // Gift votes go first; they count in the pair but not in the prize.
+      const bonus = Math.min(amount, current.bonusBalance);
+      const debited = await tx.user.updateMany({
+        where: { id: user.id, voteBalance: { gte: amount }, bonusBalance: { gte: bonus } },
+        data: { voteBalance: { decrement: amount }, bonusBalance: { decrement: bonus } },
+      });
+      if (debited.count === 0) throw new DomainError('INSUFFICIENT_BALANCE', { balance: current.voteBalance });
+      let votes = 0;
+      if (bonus > 0) votes = await this.applyVotes(tx, photo, active.duel, active.side, user.id, bonus, null, true);
+      if (amount > bonus) votes = await this.applyVotes(tx, photo, active.duel, active.side, user.id, amount - bonus, null);
       await this.activity.log({ action: 'PAID_VOTES_SPENT', userId: user.id, entityType: 'Photo', entityId: photoId, details: { amount, duelId: active.duel.id } }, tx);
       const { voteBalance } = await tx.user.findUniqueOrThrow({ where: { id: user.id }, select: { voteBalance: true } });
       return { balance: voteBalance, votes, duelId: active.duel.id };
@@ -440,7 +450,10 @@ export class PaymentService {
       } else {
         const user = await tx.user.findUniqueOrThrow({ where: { id: payment.userId } });
         reclaimed = Math.min(payment.votes, user.voteBalance);
-        if (reclaimed > 0) await tx.user.update({ where: { id: user.id }, data: { voteBalance: { decrement: reclaimed } } });
+        if (reclaimed > 0) {
+          const left = await tx.user.update({ where: { id: user.id }, data: { voteBalance: { decrement: reclaimed } } });
+          if (left.bonusBalance > left.voteBalance) await tx.user.update({ where: { id: user.id }, data: { bonusBalance: left.voteBalance } });
+        }
       }
       const refunded = await tx.payment.update({ where: { id: payment.id }, data: { status: 'REFUNDED', refundedAt: new Date() } });
       await this.activity.log(
@@ -862,6 +875,8 @@ export class PaymentService {
    * check could not match go to the admins; unanswered ones are cancelled.
    */
   async expireTransfers(now: Date = new Date()): Promise<void> {
+    await this.remindUnpaid(now);
+
     const expired = await this.prisma.payment.findMany({
       where: { method: 'TRANSFER', status: 'PENDING', expiresAt: { lt: now } },
       include: { user: true },
@@ -910,6 +925,32 @@ export class PaymentService {
     for (const payment of unanswered) {
       const done = await this.prisma.payment.updateMany({ where: { id: payment.id, status: 'CLAIMED' }, data: { status: 'CANCELLED' } });
       if (done.count) await this.notifications.notifyUser(payment.user, (l) => l.payments.transferNotConfirmed(payment.code ?? ''));
+    }
+  }
+
+  /**
+   * An order made UNPAID_REMINDER_MS ago and still not paid: the buyer is reminded once,
+   * with "I paid" and — when the pack is sold for Stars — "Pay with Stars" (instant).
+   */
+  private async remindUnpaid(now: Date): Promise<void> {
+    const due = await this.prisma.payment.findMany({
+      where: { method: 'TRANSFER', status: 'PENDING', remindedAt: null, finalSpotBattleId: null, createdAt: { lt: new Date(now.getTime() - UNPAID_REMINDER_MS) }, expiresAt: { gt: now } },
+      include: { user: true, package: true },
+    });
+    for (const payment of due) {
+      const marked = await this.prisma.payment.updateMany({ where: { id: payment.id, remindedAt: null, status: 'PENDING' }, data: { remindedAt: now } });
+      if (!marked.count) continue;
+      const stars = payment.package?.starsEnabled ? payment.package : null;
+      const replyMarkup = (l: Locale) => ({
+        inline_keyboard: [
+          [{ text: l.payments.transferPaidButton, callback_data: `pay:tc:${payment.id}` }],
+          ...(stars ? [[{ text: l.payments.payWithStarsButton(stars.priceStars), callback_data: `pay:s:${stars.id}:${payment.targetPhotoId ?? 0}` }]] : []),
+        ],
+      });
+      await this.notifications.notifyUser(payment.user, (l) => l.payments.unpaidReminder({ code: payment.code ?? '', amount: formatCardPrice(payment.amount, payment.currency) }), {
+        parseMode: 'HTML',
+        replyMarkup: replyMarkup(this.notifications.localeFor(payment.user)),
+      });
     }
   }
 
@@ -1021,17 +1062,18 @@ export class PaymentService {
     buyerId: number,
     amount: number,
     paymentId: number | null,
+    bonus = false,
   ): Promise<number> {
     const updated = await tx.duel.update({
       where: { id: duel.id },
       data: { [VOTE_FIELD[side]]: { increment: amount } },
       select: VOTE_SELECT,
     });
-    // Overtime: paid votes in the last minutes give the other side time to answer.
-    await this.extendNearEnd(tx, duel);
+    // Overtime: paid votes in the last minutes give the other side time to answer (gift votes do not).
+    if (!bonus) await this.extendNearEnd(tx, duel);
     await tx.photo.update({ where: { id: photo.id }, data: { votesCount: { increment: amount }, paidVotes: { increment: amount } } });
     await tx.user.update({ where: { id: photo.userId }, data: { votesReceived: { increment: amount } } });
-    await tx.paidVote.create({ data: { photoId: photo.id, duelId: duel.id, stage: duel.stage, side, userId: buyerId, amount, paymentId } });
+    await tx.paidVote.create({ data: { photoId: photo.id, duelId: duel.id, stage: duel.stage, side, userId: buyerId, amount, paymentId, bonus } });
     return votesOf(updated, side);
   }
 }
