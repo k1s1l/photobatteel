@@ -2,7 +2,7 @@ import type { Message } from 'telegraf/types';
 import { extractMedia, prepareDraft, type MediaMessage } from '../submission.js';
 import { MAX_FINAL_SIZE } from '../../../modules/duels/sides.js';
 import type { Composer } from 'telegraf';
-import { escapeHtml, formatDateTime } from '../../../lib/format.js';
+import { cutText, escapeHtml, formatDateTime } from '../../../lib/format.js';
 import { isDomainError } from '../../../lib/errors.js';
 import { parseStartTime } from '../../../lib/time.js';
 import type { BotContext } from '../../context.js';
@@ -152,7 +152,7 @@ async function showVoters(ctx: BotContext, duelId: number): Promise<void> {
     return lines.join('\n');
   });
   let text = `${v.title({ round: duel.round, duel: duel.position, stage: duel.stage })}\n\n${blocks.join('\n\n')}\n\n${v.hint}`;
-  if (text.length > 4000) text = `${text.slice(0, 3990)}…`;
+  if (text.length > 4000) text = `${cutText(text, 3990)}…`;
   await respond(ctx, text, {
     keyboard: inline([[button(v.refresh, `a:bt:wv:${duel.id}`)], [button(ctx.locale.common.back, `a:bt:who:${duel.battleId}`)]]),
   });

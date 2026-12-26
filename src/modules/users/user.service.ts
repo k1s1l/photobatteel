@@ -1,6 +1,6 @@
 import type { PrismaClient, User } from '../../generated/prisma/client.js';
 import { DomainError } from '../../lib/errors.js';
-import { parsePhotoId } from '../../lib/format.js';
+import { cutText, parsePhotoId } from '../../lib/format.js';
 import type { ActivityService } from '../activity/activity.service.js';
 
 export interface TelegramProfile {
@@ -41,9 +41,9 @@ export class UserService {
     const privateChat = options.privateChat ?? true;
     if (!Number.isSafeInteger(profile.id) || profile.id <= 0) throw new DomainError('FORBIDDEN', {}, 'Invalid Telegram id');
     const telegramId = BigInt(profile.id);
-    const firstName = (profile.first_name || '').slice(0, 128) || 'Участник';
-    const username = profile.username?.slice(0, 64) ?? null;
-    const lastName = profile.last_name?.slice(0, 128) ?? null;
+    const firstName = cutText(profile.first_name || '', 128) || 'Участник';
+    const username = (profile.username ? cutText(profile.username, 64) : null);
+    const lastName = (profile.last_name ? cutText(profile.last_name, 128) : null);
 
     const existing = await this.prisma.user.findUnique({ where: { telegramId } });
     if (existing) {
@@ -151,7 +151,7 @@ export class UserService {
       if (target.isBlocked) throw new DomainError('INVALID_STATE');
       const user = await tx.user.update({
         where: { id: targetId },
-        data: { isBlocked: true, blockedAt: new Date(), blockedReason: reason.slice(0, 200) },
+        data: { isBlocked: true, blockedAt: new Date(), blockedReason: cutText(reason, 200) },
       });
       const pending = await tx.photo.findMany({
         where: { userId: targetId, status: { in: [...WAITING_PHOTO_STATUSES, 'DRAFT'] } },
@@ -161,7 +161,7 @@ export class UserService {
       if (ids.length > 0) {
         await tx.photo.updateMany({
           where: { id: { in: ids } },
-          data: { status: 'REJECTED', rejectionReason: reason.slice(0, 200), moderatedById: actorUserId, moderatedAt: new Date() },
+          data: { status: 'REJECTED', rejectionReason: cutText(reason, 200), moderatedById: actorUserId, moderatedAt: new Date() },
         });
       }
       await this.activity.log(

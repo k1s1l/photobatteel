@@ -27,3 +27,17 @@ describe('format helpers', () => {
     expect(channelPostLink({ id: -1001234567 }, 5)).toBe('https://t.me/c/1234567/5');
   });
 });
+
+describe('truncate / cutText never split an emoji', () => {
+  it('drops a whole emoji instead of half of it', async () => {
+    const { truncate, cutText } = await import('../../src/lib/format.js');
+    const name = 'Ксенія ❤️‍🔥 Соням 👌🏻💫🌸 хх';
+    for (let max = 2; max <= name.length; max++) {
+      for (const out of [truncate(name, max), cutText(name, max)]) {
+        expect(out.length).toBeLessThanOrEqual(max);
+        expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(out)).toBe(false);
+      }
+    }
+    expect(truncate('short', 20)).toBe('short');
+  });
+});

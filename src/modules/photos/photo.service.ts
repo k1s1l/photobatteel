@@ -1,6 +1,6 @@
 import type { Battle, MediaType, Photo, PhotoSource, PhotoStatus, Prisma, PrismaClient, User } from '../../generated/prisma/client.js';
 import { DomainError } from '../../lib/errors.js';
-import { escapeHtml, formatPhotoId } from '../../lib/format.js';
+import { cutText, escapeHtml, formatPhotoId } from '../../lib/format.js';
 import type { Logger } from '../../lib/logger.js';
 import type { ActivityService } from '../activity/activity.service.js';
 import type { BattleService } from '../battles/battle.service.js';
@@ -133,7 +133,7 @@ export class PhotoService {
     const photo = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.photo.updateMany({
         where: { id: photoId, status: { in: ['PENDING_MODERATION', 'ACCEPTED'] } },
-        data: { status: 'REJECTED', rejectionReason: reason.slice(0, 200), moderatedById: adminUserId, moderatedAt: new Date() },
+        data: { status: 'REJECTED', rejectionReason: cutText(reason, 200), moderatedById: adminUserId, moderatedAt: new Date() },
       });
       if (updated.count === 0) throw new DomainError('INVALID_STATE');
       await this.activity.log({ action: 'PHOTO_REJECTED', userId: adminUserId, entityType: 'Photo', entityId: photoId, details: { reason } }, tx);

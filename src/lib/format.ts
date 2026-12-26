@@ -55,8 +55,19 @@ export function channelPostLink(channel: { id: number; username?: string | undef
   return `https://t.me/c/${internalId}/${messageId}`;
 }
 
+/** Cuts to at most `max` UTF-16 units without splitting an emoji (a lone half breaks Telegram buttons). */
+export function cutText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let out = '';
+  for (const char of text) {
+    if (out.length + char.length > max) break;
+    out += char;
+  }
+  return out;
+}
+
 export function truncate(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+  return text.length <= max ? text : `${cutText(text, max - 1)}…`;
 }
 
 /** Formats a card price stored in minor units: 8900 UAH → "89 ₴". */
