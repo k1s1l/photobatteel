@@ -129,7 +129,7 @@ describe('overtime', () => {
     await ctx.services.battles.tick(new Date(before + 2 * 60_000));
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('ACTIVE');
   });
-  it('extends at most 3 times per stage, and opening an invoice does not use up an extension', async () => {
+  it('extends an ordinary pair as long as votes come (at most 30 minutes), and opening an invoice does not use up an extension', async () => {
     // Four entries: round 1 is not the final.
     const battle = await openBattle(ctx);
     for (let i = 0; i < 4; i++) await createEntry(ctx, await createUser(ctx));
@@ -152,12 +152,12 @@ describe('overtime', () => {
     await ctx.services.payments.createInvoice(fresh, pack!.id, 'STARS', duel.photoAId);
     expect((await current()).overtimes).toBe(0);
 
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 6; i++) {
       await nearEnd();
       await ctx.services.payments.spendVotes(fresh, duel.photoAId, 1);
       expect((await current()).overtimes).toBe(i);
     }
-    // The fourth last-minute vote counts, but the end stays where it was.
+    // 6 × 5 minutes = 30: the next last-minute vote counts, but the end stays where it was.
     const end = await nearEnd();
     await ctx.services.payments.spendVotes(fresh, duel.photoBId!, 1);
     const after = await current();
