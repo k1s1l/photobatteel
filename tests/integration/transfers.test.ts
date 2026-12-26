@@ -211,6 +211,29 @@ describe('transfer orders', () => {
     expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('FINISHED');
   });
 
+  it('a buyer whose "I paid" was false does not hold pairs any more that day', async () => {
+    await createAdmin(ctx);
+    await enableTransfers(true);
+    const battle = await openBattle(ctx);
+    await createEntry(ctx, await createUser(ctx));
+    await createEntry(ctx, await createUser(ctx));
+    await startBattle(ctx, battle.id);
+    await postPendingDuels(ctx);
+    const duel = await ctx.prisma.duel.findFirstOrThrow();
+    const [pack] = await ctx.services.payments.listPackages(true);
+    const fake = await ctx.services.payments.createTransfer(buyer, pack!.id, duel.photoAId);
+    await ctx.services.payments.claimTransfer(fake.payment.id, buyer);
+    await ctx.prisma.payment.update({ where: { id: fake.payment.id }, data: { claimedAt: new Date(Date.now() - 11 * 60_000) } });
+    await ctx.services.payments.expireTransfers();
+    expect((await ctx.prisma.payment.findUniqueOrThrow({ where: { id: fake.payment.id } })).status).toBe('CANCELLED');
+
+    const again = await ctx.services.payments.createTransfer(buyer, pack!.id, duel.photoAId);
+    await ctx.services.payments.claimTransfer(again.payment.id, buyer);
+    await ctx.prisma.duel.update({ where: { id: duel.id }, data: { endsAt: new Date(Date.now() - 1000), votesA: 1 } });
+    await ctx.services.battles.tick();
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).status).toBe('FINISHED');
+  });
+
   it('keeps holding a pair after "I paid" however long it takes, and closes it once the admin rejects the transfer', async () => {
     await createAdmin(ctx);
     await enableTransfers(false);
@@ -409,23 +432,24 @@ describe('transfer orders', () => {
     await ctx.prisma.payment.update({ where: { id: claimed.payment.id }, data: { claimedAt: new Date(Date.now() - 3 * 60_000) } });
     await ctx.services.payments.expireTransfers();
     expect(adminTexts().filter((t) => t.includes(claimed.payment.code!))).toHaveLength(0);
-    // …and after 10 minutes without it they are asked once, told the bank shows nothing.
+    // …and after 10 minutes without it the claim is cancelled by itself: the buyer is told, admins only get a note.
     await ctx.prisma.payment.update({ where: { id: claimed.payment.id }, data: { claimedAt: new Date(Date.now() - 11 * 60_000) } });
     await ctx.services.payments.expireTransfers();
     await ctx.services.payments.expireTransfers();
-    const asked = adminTexts().filter((t) => t.includes(claimed.payment.code!) && t.includes('Проверь перевод'));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain('этого перевода там нет');
+    expect((await ctx.prisma.payment.findUniqueOrThrow({ where: { id: claimed.payment.id } })).status).toBe('CANCELLED');
+    expect(adminTexts().filter((t) => t.includes(claimed.payment.code!) && t.includes('Проверь перевод'))).toHaveLength(0);
+    expect(adminTexts().filter((t) => t.includes(claimed.payment.code!) && t.includes('отменён сам'))).toHaveLength(1);
+    expect(dmTo(buyer).some((t) => t.includes('в банке нет'))).toBe(true);
+
+    // Money that comes later with the code is still found and credited.
+    bank.items = [{ id: 'tx-late', time: 1, amount: claimed.payment.amount, currencyCode: 980, description: 'Від: Олена', comment: claimed.payment.code! }];
+    await ctx.services.payments.pollBank(new Date(Date.now() + 2 * 60_000));
+    expect((await ctx.prisma.payment.findUniqueOrThrow({ where: { id: claimed.payment.id } })).status).toBe('PAID');
 
     const in31min = new Date(Date.now() + 31 * 60_000);
     await ctx.services.payments.expireTransfers(in31min);
     expect((await ctx.prisma.payment.findUniqueOrThrow({ where: { id: unpaid.payment.id } })).status).toBe('CANCELLED');
     expect(dmTo(buyer).some((t) => t.includes('Время на оплату'))).toBe(true);
-    expect(adminTexts().some((t) => t.includes(claimed.payment.code!))).toBe(true);
-
-    await ctx.services.payments.expireTransfers(new Date(Date.now() + 13 * 60 * 60_000));
-    expect((await ctx.prisma.payment.findUniqueOrThrow({ where: { id: claimed.payment.id } })).status).toBe('CANCELLED');
-    expect(dmTo(buyer).some((t) => t.includes('не подтверждён'))).toBe(true);
   });
 });
 
@@ -438,7 +462,7 @@ describe('finding payments', () => {
     const [pack] = await ctx.services.payments.listPackages(true);
     const order = await ctx.services.payments.createTransfer(buyer, pack!.id, null);
     bank.items = [{ id: 'tx-find', time: Math.floor(Date.now() / 1000), amount: order.payment.amount, currencyCode: 980, description: 'Від: Олена К.', comment: order.payment.code! }];
-    await ctx.services.payments.pollBank();
+    await ctx.services.payments.pollBank(new Date(Date.now() + 2 * 60_000));
     expect((await ctx.prisma.payment.findUniqueOrThrow({ where: { id: order.payment.id } })).bankSender).toContain('Олена К.');
     for (const query of [order.payment.code!, '@olenka_k', 'Олена']) {
       expect((await ctx.services.payments.findPayments(query)).map((p) => p.id)).toContain(order.payment.id);

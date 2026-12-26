@@ -1532,14 +1532,24 @@ export class BattleService {
     const duel = await this.prisma.duel.findUnique({ where: { id: duelId } });
     if (duel?.status !== 'ACTIVE') return false;
     const photoIds = entriesOf(duel).map((entry) => entry.photoId);
-    const claimed = await this.prisma.payment.findFirst({ where: { method: 'TRANSFER', targetPhotoId: { in: photoIds }, status: 'CLAIMED' }, orderBy: { id: 'asc' } });
-    let pending = claimed;
+    // A buyer whose "I paid" turned out false in the last day no longer holds pairs.
+    const liars = new Set(
+      (
+        await this.prisma.payment.findMany({
+          where: { method: 'TRANSFER', status: 'CANCELLED', claimedAt: { not: null, gt: new Date(now.getTime() - 24 * 60 * 60_000) } },
+          select: { userId: true },
+        })
+      ).map((p) => p.userId),
+    );
+    const claims = await this.prisma.payment.findMany({ where: { method: 'TRANSFER', targetPhotoId: { in: photoIds }, status: 'CLAIMED' }, orderBy: { id: 'asc' } });
+    let pending = claims.find((c) => !liars.has(c.userId)) ?? null;
     if (!pending) {
       const fresh = await this.prisma.payment.findMany({
         where: { method: 'TRANSFER', targetPhotoId: { in: photoIds }, status: 'PENDING', createdAt: { gt: new Date(now.getTime() - PAYMENT_WAIT_MS) } },
         orderBy: { id: 'asc' },
       });
       for (const order of fresh) {
+        if (liars.has(order.userId)) continue;
         const earlier = await this.prisma.payment.count({
           where: { method: 'TRANSFER', userId: order.userId, targetPhotoId: { in: photoIds }, id: { lt: order.id }, status: { not: 'PAID' }, ...(duel.postedAt ? { createdAt: { gte: duel.postedAt } } : {}) },
         });

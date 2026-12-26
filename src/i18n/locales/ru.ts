@@ -553,11 +553,13 @@ export const ru = {
     transferCopyCode: '📋 Скопировать код',
     transferPaidButton: '✅ Я оплатил',
     transferCancelButton: '❌ Отменить',
-    transferClaimedAuto: '⏳ Проверяю оплату — обычно это 1–2 минуты. Как только она подтвердится, голоса начислятся, я напишу.',
+    transferClaimedAuto: '⏳ Проверяю оплату — обычно это 1–2 минуты. Как только она подтвердится, голоса начислятся, я напишу.\nЕсли за 10 минут перевода в банке не будет — заказ отменится.',
     transferClaimedManual: '⏳ Администратор проверит перевод и начислит голоса. Я напишу, как только это произойдёт.',
     transferCancelled: 'Заказ отменён.',
     transferExpired: (code: string) => `⌛ Время на оплату заказа ${code} вышло, заказ отменён. Если ты уже перевёл деньги — нажми «✅ Я оплатил» в сообщении с реквизитами: бот всё равно засчитает перевод.`,
     transferNotConfirmed: (code: string) => `⚠️ Перевод по заказу ${code} не подтверждён, заказ отменён. Если деньги списались — напиши /paysupport.`,
+    transferNotFound: (code: string, minutes: number) =>
+      `⛔ За ${minutes} мин перевода по заказу ${code} в банке нет — заказ отменён, пара тебя больше не ждёт.\nЕсли ты всё-таки переведёшь деньги с кодом ${code} — бот найдёт их и начислит голоса (если пара уже закрыта — на баланс).`,
     transferRejected: (code: string) => `⛔ Перевод по заказу ${code} не найден, заказ отменён. Если деньги списались — напиши /paysupport.`,
   },
 
@@ -1135,6 +1137,8 @@ export const ru = {
       `   🕐 заявка: ${p.created} · ${p.claimed ? `✅ «Я оплатил»: ${p.claimed}` : '«Я оплатил» не нажимал'}`,
     transferExpiredStatus: '⌛ время вышло — можно подтвердить',
     transferAutoConfirmed: (code: string) => `✅ Оплата ${code} подтверждена автоматически по выписке Monobank — нажимать ничего не нужно.`,
+    transferFakeClaim: (p: { code: string; buyer: string; amount: string }) =>
+      `🚫 ${p.buyer} нажал «Я оплатил» (заказ ${p.code}, ${p.amount}), но за 10 мин перевода в банке нет — заказ отменён сам, пара его больше не ждёт. Ничего делать не нужно.`,
     transferReview: (p: { id: number; code: string; amount: string; votes: number; buyer: string; spot?: boolean; bank?: 'not_found' | 'error' | null }) =>
       (p.bank === 'not_found'
         ? '⚠️ <b>Бот 10 минут проверял банку — этого перевода там нет.</b> Скорее всего, денег не было. Подтверждай, только если сам видишь перевод в банке.\n\n'

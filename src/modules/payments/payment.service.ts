@@ -890,9 +890,21 @@ export class PaymentService {
         },
         select: { id: true },
       });
-      // The bank was checked all this time: tell the admins whether the transfer is simply not there or the check failed.
+      // The bank was checked all this time. Not there: the claim is cancelled by itself (money that comes
+      // later is still found by its code and credited). Only when the bank could not be read do admins decide.
       const bankFailed = !!this.bankCheck?.error && now.getTime() - this.bankCheck.at.getTime() < 10 * 60_000;
-      for (const { id } of unmatched) await this.requestReview(id, bankFailed ? 'error' : 'not_found');
+      for (const { id } of unmatched) {
+        if (bankFailed) {
+          await this.requestReview(id, 'error');
+          continue;
+        }
+        const done = await this.prisma.payment.updateMany({ where: { id, status: 'CLAIMED' }, data: { status: 'CANCELLED' } });
+        if (!done.count) continue;
+        const payment = await this.prisma.payment.findUniqueOrThrow({ where: { id }, include: { user: true } });
+        await this.notifications.notifyUser(payment.user, (l) => l.payments.transferNotFound(payment.code ?? '', this.options.reviewAfterMinutes ?? 10));
+        const buyer = payment.user.username ? `@${payment.user.username}` : payment.user.firstName;
+        await this.notifications.notifyAdmins((l) => l.admin.transferFakeClaim({ code: payment.code ?? '', buyer: escapeHtml(buyer), amount: formatCardPrice(payment.amount, payment.currency) }), { parseMode: 'HTML' });
+      }
     }
 
     const unanswered = await this.prisma.payment.findMany({
