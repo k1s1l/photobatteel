@@ -77,7 +77,7 @@ async function adminInputRouter(ctx: BotContext, next: () => Promise<void>): Pro
   if (state.kind === 'battle_create') return handleBattleWizardText(ctx, text);
   if (state.kind === 'battle_round_end') return handleRoundEndText(ctx, state.battleId, text);
   if (state.kind === 'battle_start_change') return handleStartTimeText(ctx, state.battleId, text);
-  if (state.kind === 'admin_votes') return handleVotesInput(ctx, state.duelId, state.side, text);
+  if (state.kind === 'admin_votes') return handleVotesInput(ctx, state.duelId, state.side, text, state.paid === true);
   if (state.kind !== 'admin_input') return next();
   if (state.action === 'transfer_details') return handleTransferDetailsInput(ctx, text);
   if (state.action === 'preset_name') return handlePresetNameInput(ctx, text);

@@ -981,7 +981,11 @@ export const ru = {
     votesLine: (side: number, votes: number) => `Работа ${side}: <b>${votes}</b>`,
     votesCustom: (side: number) => `✏️ Работа ${side}: своё число`,
     votesAsk: (side: number) => `Сколько голосов изменить у работы ${side}? Пришли число: <code>20</code> — добавить, <code>-3</code> — снять.`,
-    votesInvalid: 'Нужно целое число, например 20 или -3.',
+    votesInvalid: 'Нужно целое число, например 20 или -3 (оплаченные — только добавить).',
+    votesPaidButton: (side: number) => `💳 ${side}: оплачено → в приз`,
+    votesPaidAsk: (side: number) =>
+      `💳 <b>Оплаченные голоса работе ${side}</b>\n\nДля перевода мимо бота (ты сам видишь деньги в банке). Эти голоса засчитаются и в паре, и в призе. Пришли число, например <code>22</code>.`,
+    votesPaidSaved: (n: number) => `✅ Добавлено ${n} оплаченных голосов — приз вырастет вместе с ними.`,
     votesSaved: '✅ Голоса изменены',
     roundEndButton: '⏰ Изменить конец раунда',
     roundEndAsk: (p: { round: number; current: string | null; example: string }) =>

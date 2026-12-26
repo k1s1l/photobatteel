@@ -21,7 +21,7 @@ export type ConversationState =
   | { kind: 'monobank_pick'; accounts: { id: string; label: string; sendLink?: string }[] }
   | { kind: 'battle_round_end'; battleId: number }
   | { kind: 'battle_start_change'; battleId: number }
-  | { kind: 'admin_votes'; duelId: number; side: string }
+  | { kind: 'admin_votes'; duelId: number; side: string; paid?: boolean }
   | { kind: 'admin_challenge'; battleId: number; goal: number }
   | { kind: 'admin_final_ad' }
   | { kind: 'admin_final_ad_template' }

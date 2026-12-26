@@ -734,7 +734,9 @@ export class BattleService {
    * entry of an open pair, e.g. a payment that came outside the bot. Never below zero.
    * Returns the votes the entry has now.
    */
-  async adjustVotes(duelId: number, side: DuelSide, delta: number, actorUserId: number | null): Promise<number> {
+  /** Admin vote change. `paid`: money came outside the bot (e.g. a transfer without the code) — the votes count in the prize. */
+  async adjustVotes(duelId: number, side: DuelSide, delta: number, actorUserId: number | null, paid = false): Promise<number> {
+    if (paid && (delta < 1 || actorUserId === null)) throw new RangeError('Paid votes can only be added by an admin');
     if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > 100_000) throw new RangeError('Invalid vote change');
     const result = await this.prisma.$transaction(async (tx) => {
       const duel = await tx.duel.findUnique({ where: { id: duelId } });
@@ -746,7 +748,8 @@ export class BattleService {
         await tx.duel.update({ where: { id: duelId }, data: { [VOTE_FIELD[side]]: { increment: applied } } });
         const photo = await tx.photo.update({ where: { id: photoId }, data: { votesCount: { increment: applied } } });
         await tx.user.update({ where: { id: photo.userId }, data: { votesReceived: { increment: applied } } });
-        await this.activity.log({ action: 'SETTINGS_UPDATED', userId: actorUserId, entityType: 'Duel', entityId: duelId, details: { side, votes: applied } }, tx);
+        if (paid && actorUserId !== null) await tx.paidVote.create({ data: { photoId, duelId, stage: duel.stage, side, userId: actorUserId, amount: applied } });
+        await this.activity.log({ action: 'SETTINGS_UPDATED', userId: actorUserId, entityType: 'Duel', entityId: duelId, details: { side, votes: applied, paid } }, tx);
       }
       return current + applied;
     });

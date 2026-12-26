@@ -915,7 +915,11 @@ export const uk: Locale = {
     votesLine: (side: number, votes: number) => `Робота ${side}: <b>${votes}</b>`,
     votesCustom: (side: number) => `✏️ Робота ${side}: своє число`,
     votesAsk: (side: number) => `Скільки голосів змінити в роботи ${side}? Надішли число: <code>20</code> — додати, <code>-3</code> — зняти.`,
-    votesInvalid: 'Потрібне ціле число, наприклад 20 або -3.',
+    votesInvalid: 'Потрібне ціле число, наприклад 20 або -3 (оплачені — лише додати).',
+    votesPaidButton: (side) => `💳 ${side}: оплачено → у приз`,
+    votesPaidAsk: (side) =>
+      `💳 <b>Оплачені голоси роботі ${side}</b>\n\nДля переказу повз бота (ти сам бачиш гроші в банці). Ці голоси зарахуються і в парі, і в призі. Надішли число, наприклад <code>22</code>.`,
+    votesPaidSaved: (n) => `✅ Додано ${n} оплачених голосів — приз виросте разом із ними.`,
     votesSaved: '✅ Голоси змінено',
     roundEndButton: '⏰ Змінити кінець раунду',
     roundEndAsk: (p: { round: number; current: string | null; example: string }) =>

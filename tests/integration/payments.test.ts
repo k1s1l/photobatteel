@@ -319,6 +319,18 @@ describe('gift votes, tiebreaks and reminders', () => {
     expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ voteBalance: 4, bonusBalance: 0 });
   });
 
+  it('votes an admin adds as paid (money outside the bot) grow the prize; plain added votes do not', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
+    const admin = await createAdmin(ctx);
+    const duel = await activeDuel();
+    await ctx.services.battles.adjustVotes(duel.id, 'A', 10, admin.id);
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ paidVotes: 0 });
+    await ctx.services.battles.adjustVotes(duel.id, 'B', 22, admin.id, true);
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ paidVotes: 22, stars: 111 });
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).votesB).toBe(22);
+    await expect(ctx.services.battles.adjustVotes(duel.id, 'B', -5, admin.id, true)).rejects.toThrow(RangeError);
+  });
+
   it('a tie re-votes from zero: bought votes are not returned and stay in the prize', async () => {
     await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
     const duel = await activeDuel();

@@ -171,7 +171,7 @@ async function showDuelVotes(ctx: BotContext, duelId: number): Promise<void> {
   const entries = voteList(duel);
   const rows = entries.flatMap(({ side }) => [
     VOTE_STEPS.map((step) => button(`${sideNumber(side)}: ${step > 0 ? '+' : ''}${step}`, `a:bt:va:${duel.id}:${side.toLowerCase()}:${step}`)),
-    [button(a.votesCustom(sideNumber(side)), `a:bt:vi:${duel.id}:${side.toLowerCase()}`)],
+    [button(a.votesCustom(sideNumber(side)), `a:bt:vi:${duel.id}:${side.toLowerCase()}`), button(a.votesPaidButton(sideNumber(side)), `a:bt:vp:${duel.id}:${side.toLowerCase()}`)],
   ]);
   const bothRow = entries.length === 2 ? [[button(a.bothAdvanceButton, `a:bt:both:${duel.id}`)]] : [];
   await respond(ctx, a.votesScreen({ duel: duel.position, lines: entries.map(({ side, votes }) => a.votesLine(sideNumber(side), votes)).join('\n') }), {
@@ -179,11 +179,11 @@ async function showDuelVotes(ctx: BotContext, duelId: number): Promise<void> {
   });
 }
 
-async function applyVotes(ctx: BotContext, duelId: number, letter: string, delta: number): Promise<boolean> {
+async function applyVotes(ctx: BotContext, duelId: number, letter: string, delta: number, paid = false): Promise<boolean> {
   const side = sideFromLetter(letter);
   if (!side) return false;
   try {
-    await ctx.deps.services.battles.adjustVotes(duelId, side, delta, adminUserId(ctx));
+    await ctx.deps.services.battles.adjustVotes(duelId, side, delta, adminUserId(ctx), paid);
     return true;
   } catch (error) {
     if ((isDomainError(error) && error.code === 'INVALID_STATE') || error instanceof RangeError) return false;
@@ -192,14 +192,15 @@ async function applyVotes(ctx: BotContext, duelId: number, letter: string, delta
 }
 
 /** Text answer to "how many votes": e.g. 20 or -3. */
-export async function handleVotesInput(ctx: BotContext, duelId: number, letter: string, text: string): Promise<void> {
+export async function handleVotesInput(ctx: BotContext, duelId: number, letter: string, text: string, paid = false): Promise<void> {
   const delta = Number(text.trim().replace('+', ''));
-  if (!Number.isInteger(delta) || delta === 0) {
+  if (!Number.isInteger(delta) || delta === 0 || (paid && delta < 0)) {
     await ctx.reply(ctx.locale.admin.votesInvalid, { reply_markup: inline([[button(ctx.locale.common.cancel, `a:bt:v:${duelId}`)]]) });
     return;
   }
   setState(ctx, undefined);
-  const ok = await applyVotes(ctx, duelId, letter, delta);
+  const ok = await applyVotes(ctx, duelId, letter, delta, paid);
+  if (ok && paid) await ctx.reply(ctx.locale.admin.votesPaidSaved(delta));
   if (!ok) await ctx.reply(ctx.locale.common.alreadyProcessed);
   await showDuelVotes(ctx, duelId);
 }
@@ -452,6 +453,18 @@ export function registerBattleHandlers(admin: Composer<BotContext>): void {
     const letter = matchString(ctx, 2);
     setState(ctx, { kind: 'admin_votes', duelId, side: letter });
     await respond(ctx, ctx.locale.admin.votesAsk(sideNumber(sideFromLetter(letter)!)), {
+      keyboard: inline([[button(ctx.locale.common.cancel, `a:bt:v:${duelId}`)]]),
+      forceNew: true,
+    });
+  });
+
+  // 💳 Votes paid outside the bot (a transfer without the code): they count in the prize too.
+  admin.action(/^a:bt:vp:(\d+):([a-h])$/, async (ctx) => {
+    await answer(ctx);
+    const duelId = matchInt(ctx, 1);
+    const letter = matchString(ctx, 2);
+    setState(ctx, { kind: 'admin_votes', duelId, side: letter, paid: true });
+    await respond(ctx, ctx.locale.admin.votesPaidAsk(sideNumber(sideFromLetter(letter)!)), {
       keyboard: inline([[button(ctx.locale.common.cancel, `a:bt:v:${duelId}`)]]),
       forceNew: true,
     });
