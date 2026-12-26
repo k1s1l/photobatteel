@@ -944,21 +944,7 @@ export class BattleService {
           where: { id: duelId, status: 'ACTIVE', stage },
           data: { status: 'PENDING', stage: stage + 1, ...ZERO_VOTES, endsAt: null, overtimes: 0 },
         });
-        if (!updated.count) return null;
-        // The re-vote starts from zero: votes bought for this stage go back to the buyers' balance.
-        const bought = await tx.paidVote.findMany({ where: { duelId, stage, refunded: false } });
-        const back = new Map<number, { votes: number; bonus: number }>();
-        for (const vote of bought) {
-          const sum = back.get(vote.userId) ?? { votes: 0, bonus: 0 };
-          sum.votes += vote.amount;
-          if (vote.bonus) sum.bonus += vote.amount;
-          back.set(vote.userId, sum);
-        }
-        if (bought.length > 0) await tx.paidVote.updateMany({ where: { id: { in: bought.map((v) => v.id) } }, data: { refunded: true } });
-        for (const [userId, sum] of back) {
-          await tx.user.update({ where: { id: userId }, data: { voteBalance: { increment: sum.votes }, bonusBalance: { increment: sum.bonus } } });
-        }
-        return { kind: 'tiebreak' as const, duel, refunds: [...back.entries()] };
+        return updated.count ? { kind: 'tiebreak' as const, duel } : null;
       }
       const winner = leaders.map((entry) => entry.photo).reduce((a, b) => earlierEntry(a, b));
       const losers = photosOf(duel)
@@ -976,10 +962,6 @@ export class BattleService {
 
     if (outcome.kind === 'tiebreak') {
       await this.closeButtons(outcome.duel, 'tie');
-      for (const [userId, sum] of outcome.refunds) {
-        const buyer = await this.prisma.user.findUnique({ where: { id: userId } });
-        if (buyer) await this.notifications.notifyUser(buyer, (l) => l.battle.tieRefund({ votes: sum.votes, balance: buyer.voteBalance }));
-      }
       await this.scheduler.enqueueDuelPrepare(duelId, stage + 1);
       return;
     }

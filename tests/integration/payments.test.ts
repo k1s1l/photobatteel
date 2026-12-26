@@ -319,20 +319,17 @@ describe('gift votes, tiebreaks and reminders', () => {
     expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ voteBalance: 4, bonusBalance: 0 });
   });
 
-  it('a tie gives the bought votes back to the buyers and the prize forgets them', async () => {
+  it('a tie re-votes from zero: bought votes are not returned and stay in the prize', async () => {
     await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
     const duel = await activeDuel();
     const a = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 5 } });
-    const b = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 5, bonusBalance: 5 } });
+    const b = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 5 } });
     await ctx.services.payments.spendVotes(a, duel.photoAId, 5);
     await ctx.services.payments.spendVotes(b, duel.photoBId!, 5);
     await expireDuels(ctx);
-    const after = await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } });
-    expect(after.stage).toBe(1);
-    expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ voteBalance: 5, bonusBalance: 0 });
-    expect(await ctx.prisma.user.findUniqueOrThrow({ where: { id: b.id } })).toMatchObject({ voteBalance: 5, bonusBalance: 5 });
-    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ paidVotes: 0 });
-    expect(ctx.telegram.callsOf('sendMessage').some((c) => String(c.args[0]).includes('вернулись на баланс'))).toBe(true);
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).stage).toBe(1);
+    expect((await ctx.prisma.user.findUniqueOrThrow({ where: { id: a.id } })).voteBalance).toBe(0);
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ paidVotes: 10 });
   });
 });
 
