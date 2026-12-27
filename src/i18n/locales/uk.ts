@@ -66,7 +66,7 @@ export const uk: Locale = {
     prizeFixed: (p) => `${p.stars} ⭐`,
     prizeUpTo: (p) => `до ${p.stars} ⭐`,
     prizeGrowing: (p) => `від ${p.stars} ⭐ і росте з голосами`,
-    prizeSecond: (percent) => ` · 🥈 2 місце — ${percent}% від призу`,
+    prizeSecond: (p) => ` · 🥈 2 місце — ${p.percent}% від призу` + (p.from > 0 ? `, якщо приз від ${p.from}⭐` : ''),
     afterVote:
       '✅ Твій голос зараховано!\n\n' +
       'Тепер ти першим дізнаватимешся про нові батли. Хочеш і сам позмагатися — надсилай своє фото чи відео 📸',
@@ -1154,7 +1154,9 @@ export const uk: Locale = {
       askStepStars: 'На скільки зірок росте приз за сходинку? Наприклад <code>50</code>.',
       stepRule: (p) => `\n🪜 Після <b>${p.threshold}</b> голосів кожні <b>${p.votes}</b> платних голосів — <b>+${p.stars}⭐</b> до призу.`,
       minRule: (p) => `\n📉 Менше <b>${p.minVotes}</b> платних голосів за батл — приз <b>${p.reduced}⭐</b>.`,
-      secondRule: (percent) => `\n🥈 2 місце отримує <b>${percent}%</b> від призу переможця.`,
+      secondRule: (p) => `\n🥈 2 місце отримує <b>${p.percent}%</b> від призу переможця` + (p.from > 0 ? ` — якщо приз від <b>${p.from}⭐</b>.` : '.'),
+      secondFromButton: (n) => (n > 0 ? `🥈 Лише якщо приз від ${n}⭐` : '🥈 За будь-якого призу'),
+      askSecondFrom: 'З якого призу переможця платити 2 місцю? Наприклад <code>1000</code>. <code>0</code> — за будь-якого призу.',
       secondButton: (percent) => (percent > 0 ? `🥈 2 місце: ${percent}% від призу` : '🥈 Приз 2 місцю: вимк'),
       askBase: 'Надішли початковий приз у зірках, наприклад <code>300</code>.',
       askThreshold: 'Після скількох платних голосів приз починає рости? Наприклад <code>600</code>.',

@@ -411,6 +411,8 @@ model BotSettings {
   prizeStepStars     Int      @default(50)
   /// Second place gets this percent of the winner's prize (0 = no second prize)
   prizeSecondPercent Int      @default(0)
+  /// Second place is paid only when the winner's prize is at least this many stars (0 = always)
+  prizeSecondFrom    Int      @default(1000)
   updatedById        Int?
   updatedAt          DateTime @updatedAt
 }

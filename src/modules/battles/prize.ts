@@ -13,6 +13,8 @@ export interface PrizeRules {
   stepStars: number;
   /** Second place gets this percent of the prize (0 = none). */
   secondPercent?: number;
+  /** ...but only when the winner's prize is at least this many stars (0 = always). */
+  secondFrom?: number;
 }
 
 export interface PrizeState {
@@ -32,7 +34,7 @@ export interface PrizeState {
 export function prizeRules(
   settings: Pick<
     BotSettings,
-    'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced' | 'prizeStepVotes' | 'prizeStepStars' | 'prizeSecondPercent'
+    'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced' | 'prizeStepVotes' | 'prizeStepStars' | 'prizeSecondPercent' | 'prizeSecondFrom'
   >,
 ): PrizeRules | null {
   return settings.prizeEnabled
@@ -45,6 +47,7 @@ export function prizeRules(
         stepVotes: settings.prizeStepVotes,
         stepStars: settings.prizeStepStars,
         secondPercent: settings.prizeSecondPercent,
+        secondFrom: settings.prizeSecondFrom,
       }
     : null;
 }
@@ -55,7 +58,8 @@ export function prizeRules(
  */
 export function prizeFor(paidVotes: number, rules: PrizeRules): PrizeState {
   const state = firstPrize(paidVotes, rules);
-  return { ...state, second: Math.floor((state.stars * (rules.secondPercent ?? 0)) / 100) };
+  const paysSecond = state.stars >= (rules.secondFrom ?? 0);
+  return { ...state, second: paysSecond ? Math.floor((state.stars * (rules.secondPercent ?? 0)) / 100) : 0 };
 }
 
 function firstPrize(paidVotes: number, rules: PrizeRules): Omit<PrizeState, 'second'> {

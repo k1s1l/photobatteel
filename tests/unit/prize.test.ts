@@ -44,5 +44,9 @@ describe('second place prize', () => {
     expect(prizeFor(500, rules)).toMatchObject({ stars: 300, second: 75 });
     expect(prizeFor(2900, rules)).toMatchObject({ stars: 1500, second: 375 });
     expect(prizeFor(900, { ...rules, secondPercent: 0 })).toMatchObject({ stars: 500, second: 0 });
+    // Only from a big prize: 20% when the winner gets 1000⭐ or more.
+    const big = { ...rules, secondPercent: 20, secondFrom: 1000 };
+    expect(prizeFor(1900, big)).toMatchObject({ stars: 1000, second: 200 });
+    expect(prizeFor(1898, big)).toMatchObject({ stars: 999, second: 0 });
   });
 });

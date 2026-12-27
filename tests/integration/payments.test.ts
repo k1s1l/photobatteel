@@ -275,7 +275,7 @@ describe('growing prize', () => {
   });
 
   it('second place gets 25% of the prize: shown under the buttons, told in a DM, admins told what to pay', async () => {
-    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 300, prizeThreshold: 600, prizePerHundred: 50, prizeSecondPercent: 25 }, null);
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 300, prizeThreshold: 600, prizePerHundred: 50, prizeSecondPercent: 25, prizeSecondFrom: 0 }, null);
     const duel = await activeDuel();
     const buyer = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 1000 } });
     await ctx.services.payments.spendVotes(buyer, duel.photoAId, 700);
@@ -289,6 +289,16 @@ describe('growing prize', () => {
     const calls = ctx.telegram.callsOf('sendMessage');
     expect(calls.some((c) => c.chatId === Number(runnerUp.user.telegramId) && String(c.args[0]).includes('2 место') && String(c.args[0]).includes('88⭐'))).toBe(true);
     expect(calls.some((c) => String(c.args[0]).includes('🥈 2 место') && String(c.args[0]).includes('к выплате'))).toBe(true);
+  });
+
+  it('no second prize while the winner prize is under the limit (e.g. from 1000⭐)', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 300, prizeThreshold: 600, prizePerHundred: 50, prizeSecondPercent: 20, prizeSecondFrom: 1000 }, null);
+    const duel = await activeDuel();
+    const buyer = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 1000 } });
+    await ctx.services.payments.spendVotes(buyer, duel.photoAId, 700);
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ stars: 350, second: 0 });
+    await expireDuels(ctx);
+    expect(ctx.telegram.callsOf('sendMessage').some((c) => String(c.args[0]).includes('2 место'))).toBe(false);
   });
 
   it('edits again the pairs whose prize row fell behind (an edit Telegram refused is retried)', async () => {

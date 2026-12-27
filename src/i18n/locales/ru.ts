@@ -77,7 +77,7 @@ export const ru = {
     prizeFixed: (p: { stars: number }) => `${p.stars} ⭐`,
     prizeUpTo: (p: { stars: number }) => `до ${p.stars} ⭐`,
     prizeGrowing: (p: { stars: number }) => `от ${p.stars} ⭐ и растёт с голосами`,
-    prizeSecond: (percent: number) => ` · 🥈 2 место — ${percent}% от приза`,
+    prizeSecond: (p: { percent: number; from: number }) => ` · 🥈 2 место — ${p.percent}% от приза` + (p.from > 0 ? `, если приз от ${p.from}⭐` : ''),
   },
 
   rules: {
@@ -1223,7 +1223,9 @@ export const ru = {
       askStepStars: 'На сколько звёзд растёт приз за ступеньку? Например <code>50</code>.',
       stepRule: (p: { threshold: number; votes: number; stars: number }) => `\n🪜 После <b>${p.threshold}</b> голосов каждые <b>${p.votes}</b> платных голосов — <b>+${p.stars}⭐</b> к призу.`,
       minRule: (p: { minVotes: number; reduced: number }) => `\n📉 Меньше <b>${p.minVotes}</b> платных голосов за батл — приз <b>${p.reduced}⭐</b>.`,
-      secondRule: (percent: number) => `\n🥈 2 место получает <b>${percent}%</b> от приза победителя.`,
+      secondRule: (p: { percent: number; from: number }) => `\n🥈 2 место получает <b>${p.percent}%</b> от приза победителя` + (p.from > 0 ? ` — если приз от <b>${p.from}⭐</b>.` : '.'),
+      secondFromButton: (n: number) => (n > 0 ? `🥈 Только если приз от ${n}⭐` : '🥈 При любом призе'),
+      askSecondFrom: 'С какого приза победителя платить 2 месту? Например <code>1000</code>. <code>0</code> — при любом призе.',
       secondButton: (percent: number) => (percent > 0 ? `🥈 2 место: ${percent}% от приза` : '🥈 Приз 2 месту: выкл'),
       askBase: 'Пришли начальный приз в звёздах, например <code>300</code>.',
       askThreshold: 'После скольких платных голосов приз начинает расти? Например <code>600</code>.',
