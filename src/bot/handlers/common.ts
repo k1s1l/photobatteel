@@ -23,9 +23,8 @@ async function prizeLabel(ctx: BotContext): Promise<string | null> {
   const l = ctx.locale.start;
   const grows = rules.perHundred > 0 || rules.stepStars > 0;
   const lowest = rules.minVotes > 0 ? Math.min(rules.base, rules.reduced) : rules.base;
-  if (grows) return l.prizeGrowing({ stars: lowest });
-  if (lowest < rules.base) return l.prizeUpTo({ stars: rules.base });
-  return l.prizeFixed({ stars: rules.base });
+  const label = grows ? l.prizeGrowing({ stars: lowest }) : lowest < rules.base ? l.prizeUpTo({ stars: rules.base }) : l.prizeFixed({ stars: rules.base });
+  return rules.secondPercent ? label + l.prizeSecond(rules.secondPercent) : label;
 }
 
 /** "13:00" today, "24.12, 13:00" on another day. */

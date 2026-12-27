@@ -11,6 +11,8 @@ export interface PrizeRules {
   /** Growth in steps: every `stepVotes` paid votes after the threshold add `stepStars` (0 = per vote). */
   stepVotes: number;
   stepStars: number;
+  /** Second place gets this percent of the prize (0 = none). */
+  secondPercent?: number;
 }
 
 export interface PrizeState {
@@ -23,12 +25,14 @@ export interface PrizeState {
   full?: number;
   /** With steps: the prize after the next step (reached in `left` paid votes). */
   next?: number;
+  /** Second place prize in whole stars (0 = none). */
+  second: number;
 }
 
 export function prizeRules(
   settings: Pick<
     BotSettings,
-    'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced' | 'prizeStepVotes' | 'prizeStepStars'
+    'prizeEnabled' | 'prizeBase' | 'prizeThreshold' | 'prizePerHundred' | 'prizeMinVotes' | 'prizeReduced' | 'prizeStepVotes' | 'prizeStepStars' | 'prizeSecondPercent'
   >,
 ): PrizeRules | null {
   return settings.prizeEnabled
@@ -40,6 +44,7 @@ export function prizeRules(
         reduced: settings.prizeReduced,
         stepVotes: settings.prizeStepVotes,
         stepStars: settings.prizeStepStars,
+        secondPercent: settings.prizeSecondPercent,
       }
     : null;
 }
@@ -49,6 +54,11 @@ export function prizeRules(
  * With a minimum (e.g. 300 votes), a battle that collects fewer paid votes gets the reduced prize (e.g. 150⭐).
  */
 export function prizeFor(paidVotes: number, rules: PrizeRules): PrizeState {
+  const state = firstPrize(paidVotes, rules);
+  return { ...state, second: Math.floor((state.stars * (rules.secondPercent ?? 0)) / 100) };
+}
+
+function firstPrize(paidVotes: number, rules: PrizeRules): Omit<PrizeState, 'second'> {
   if (rules.minVotes > 0 && paidVotes < rules.minVotes) {
     return { stars: rules.reduced, left: rules.minVotes - paidVotes, paidVotes, full: prizeFor(rules.minVotes, rules).stars };
   }

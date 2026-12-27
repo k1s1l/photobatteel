@@ -7,6 +7,8 @@ import { answer, respond } from '../../helpers.js';
 import { button, inline } from '../../keyboards.js';
 import { adminUserId } from './shared.js';
 
+const SECOND_OPTIONS = [0, 20, 25, 30, 50] as const;
+
 type PrizeInput = 'prize_base' | 'prize_threshold' | 'prize_rate' | 'prize_min' | 'prize_reduced' | 'prize_step_votes' | 'prize_step_stars';
 
 /** "💰 Prize fund": the growing prize rules and where the current battle stands. */
@@ -22,11 +24,12 @@ export async function showPrize(ctx: BotContext): Promise<void> {
     base: settings.prizeBase,
     threshold: settings.prizeThreshold,
     perVote,
-    current: battle && state ? p.current({ battle: escapeHtml(battle.title), paid: state.paidVotes, stars: state.stars, left: state.left, ...(state.full !== undefined ? { full: state.full } : {}), ...(state.next !== undefined ? { next: state.next } : {}) }) : null,
+    current: battle && state ? p.current({ battle: escapeHtml(battle.title), paid: state.paidVotes, stars: state.stars, left: state.left, second: state.second, ...(state.full !== undefined ? { full: state.full } : {}), ...(state.next !== undefined ? { next: state.next } : {}) }) : null,
     steps: settings.prizeStepVotes > 0,
     extra:
       (settings.prizeStepVotes > 0 ? p.stepRule({ threshold: settings.prizeThreshold, votes: settings.prizeStepVotes, stars: settings.prizeStepStars }) : '') +
-      (settings.prizeMinVotes > 0 ? p.minRule({ minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }) : ''),
+      (settings.prizeMinVotes > 0 ? p.minRule({ minVotes: settings.prizeMinVotes, reduced: settings.prizeReduced }) : '') +
+      (settings.prizeSecondPercent > 0 ? p.secondRule(settings.prizeSecondPercent) : ''),
   });
   await respond(ctx, text, {
     keyboard: inline([
@@ -39,6 +42,7 @@ export async function showPrize(ctx: BotContext): Promise<void> {
         : [[button(p.rateButton(perVote), 'a:pz:in:prize_rate')]]),
       [button(p.minVotesButton(settings.prizeMinVotes), 'a:pz:in:prize_min')],
       ...(settings.prizeMinVotes > 0 ? [[button(p.reducedButton(settings.prizeReduced), 'a:pz:in:prize_reduced')]] : []),
+      [button(p.secondButton(settings.prizeSecondPercent), 'a:pz:second')],
       [button(ctx.locale.common.back, 'a:bt')],
     ]),
   });
@@ -79,6 +83,16 @@ export function registerPrizeHandlers(admin: Composer<BotContext>): void {
   admin.action('a:pz', async (ctx) => {
     setState(ctx, undefined);
     await answer(ctx);
+    await showPrize(ctx);
+  });
+
+  // 🥈 Second place: a share of the winner's prize (off → 20% → 25% → 30% → 50%).
+  admin.action('a:pz:second', async (ctx) => {
+    const { settings } = ctx.deps.services;
+    const current = (await settings.get()).prizeSecondPercent;
+    const next = SECOND_OPTIONS[(SECOND_OPTIONS.indexOf(current as (typeof SECOND_OPTIONS)[number]) + 1) % SECOND_OPTIONS.length]!;
+    await settings.update({ prizeSecondPercent: next }, adminUserId(ctx));
+    await answer(ctx, ctx.locale.admin.prize.saved);
     await showPrize(ctx);
   });
 

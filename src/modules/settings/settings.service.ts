@@ -44,6 +44,7 @@ export type SettingsPatch = Partial<
     | 'prizeReduced'
     | 'prizeStepVotes'
     | 'prizeStepStars'
+    | 'prizeSecondPercent'
   >
 >;
 
@@ -53,7 +54,7 @@ export const MAX_TEMPLATE_LENGTH = 4000;
 
 /** What a battle preset remembers: prize rules, paid votes and the post designs. */
 const PRESET_BOOLEAN_KEYS = ['paidVotesEnabled', 'finalSpotsEnabled', 'prizeEnabled', 'buttonsOnPost'] as const;
-const PRESET_NUMBER_KEYS = ['prizeBase', 'prizeThreshold', 'prizePerHundred', 'prizeMinVotes', 'prizeReduced', 'prizeStepVotes', 'prizeStepStars', 'endReminderMinutes', 'earlyReminderMinutes', 'byeGoal'] as const;
+const PRESET_NUMBER_KEYS = ['prizeBase', 'prizeThreshold', 'prizePerHundred', 'prizeMinVotes', 'prizeReduced', 'prizeStepVotes', 'prizeStepStars', 'prizeSecondPercent', 'endReminderMinutes', 'earlyReminderMinutes', 'byeGoal'] as const;
 const PRESET_TEXT_KEYS = ['duelTemplate', 'announceTemplate', 'roundTemplate', 'winnerTemplate', 'buttonsTemplate', 'byeTemplate'] as const;
 export const MAX_PRESETS = 10;
 export const MAX_PRESET_NAME = 40;
@@ -113,6 +114,9 @@ export class SettingsService {
     }
     if (patch.finalSpotPrice !== undefined && (!Number.isInteger(patch.finalSpotPrice) || patch.finalSpotPrice < 1 || patch.finalSpotPrice > 100_000)) {
       throw new RangeError('Invalid finalSpotPrice');
+    }
+    if (patch.prizeSecondPercent !== undefined && (!Number.isInteger(patch.prizeSecondPercent) || patch.prizeSecondPercent < 0 || patch.prizeSecondPercent > 100)) {
+      throw new RangeError('Invalid prizeSecondPercent');
     }
     for (const key of ['prizeBase', 'prizeThreshold', 'prizePerHundred', 'prizeMinVotes', 'prizeReduced', 'prizeStepVotes', 'prizeStepStars'] as const) {
       const value = patch[key];

@@ -409,6 +409,8 @@ model BotSettings {
   /// Prize steps after the threshold: every `prizeStepVotes` paid votes add `prizeStepStars` (0 = grows per vote instead)
   prizeStepVotes     Int      @default(0)
   prizeStepStars     Int      @default(50)
+  /// Second place gets this percent of the winner's prize (0 = no second prize)
+  prizeSecondPercent Int      @default(0)
   updatedById        Int?
   updatedAt          DateTime @updatedAt
 }

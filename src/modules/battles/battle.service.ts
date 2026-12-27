@@ -1126,6 +1126,31 @@ export class BattleService {
       const who = escapeHtml([winnerPhoto.user.firstName, winnerPhoto.user.username ? `@${winnerPhoto.user.username}` : ''].filter(Boolean).join(' '));
       await this.notifications.notifyAdmins((l) => l.admin.prize.toPay({ battle: escapeHtml(finished.title), who, stars: prize.stars, paid: prize.paidVotes }), { parseMode: 'HTML' });
     }
+    const second = prize && prize.second > 0 ? await this.secondPlace(battleId, winnerPhoto.id) : null;
+    if (prize && second) {
+      const user = await this.prisma.user.findUnique({ where: { id: second.userId } });
+      if (user) {
+        await this.notifications.notifyUser(user, (l) => l.battle.secondPrizeDm({ title: escapeHtml(finished.title), stars: prize.second, contact }));
+        const who = escapeHtml([user.firstName, user.username ? `@${user.username}` : ''].filter(Boolean).join(' '));
+        await this.notifications.notifyAdmins((l) => l.admin.prize.toPaySecond({ who, stars: prize.second }), { parseMode: 'HTML' });
+      }
+    }
+  }
+
+  /** Second place: the runner-up of the final (most votes after the winner; equal votes → the earlier entry). */
+  async secondPlace(battleId: number, winnerPhotoId: number): Promise<Photo | null> {
+    const final = await this.prisma.duel.findFirst({ where: { battleId, winnerPhotoId, status: 'FINISHED' }, orderBy: [{ round: 'desc' }, { stage: 'desc' }], include: ALL_PHOTOS });
+    if (!final) return null;
+    const others = photosOf(final).filter(({ photo }) => photo.id !== winnerPhotoId);
+    let best: { side: DuelSide; photo: Photo } | null = null;
+    for (const entry of others) {
+      if (!best) best = entry;
+      else {
+        const diff = votesOf(final, entry.side) - votesOf(final, best.side);
+        if (diff > 0 || (diff === 0 && earlierEntry(entry.photo, best.photo) === entry.photo)) best = entry;
+      }
+    }
+    return best?.photo ?? null;
   }
 
   /**

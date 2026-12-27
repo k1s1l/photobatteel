@@ -66,6 +66,7 @@ export const uk: Locale = {
     prizeFixed: (p) => `${p.stars} ⭐`,
     prizeUpTo: (p) => `до ${p.stars} ⭐`,
     prizeGrowing: (p) => `від ${p.stars} ⭐ і росте з голосами`,
+    prizeSecond: (percent) => ` · 🥈 2 місце — ${percent}% від призу`,
     afterVote:
       '✅ Твій голос зараховано!\n\n' +
       'Тепер ти першим дізнаватимешся про нові батли. Хочеш і сам позмагатися — надсилай своє фото чи відео 📸',
@@ -243,6 +244,8 @@ export const uk: Locale = {
     announceNoEntries: (title) => `😔 Батл «${title}» не відбувся: не було жодної роботи.`,
     winnerPrize: (p) =>
       `\n\n💰 Твій приз: <b>${p.stars}⭐</b>. Виплатимо протягом 24 годин` + (p.contact ? ` — якщо що, пиши ${p.contact}.` : '.'),
+    secondPrizeDm: (p) =>
+      `🥈 Твоя робота посіла 2 місце в батлі «${p.title}» — сильна боротьба! 💪\n\n💰 Твій приз: <b>${p.stars}⭐</b>. Виплатимо протягом 24 годин` + (p.contact ? ` — якщо що, пиши ${p.contact}.` : '.'),
     winnerDm: (title) => `🏆 Вітаємо! Твоя робота перемогла в батлі «${title}»! 🎉`,
     byeDm: (round: number) => `➡️ Твоя робота проходить у наступний раунд без голосування (раунд ${round}: непарна кількість робіт, а твою надіслали останньою). Успіхів далі! 🔥`,
     byeGoalPassed: (goal) => `🎉 Твоя робота набрала ${goal} голосів і проходить у наступний раунд!`,
@@ -299,12 +302,12 @@ export const uk: Locale = {
     endsAtButton: (time: string) => `⏱ Голосування до ${time}`,
     prizeButton: (p) =>
       p.full !== undefined
-        ? `💰 Приз ${p.stars}⭐ · ще ${p.left} голосів — і приз ${p.full}⭐`
+        ? `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} · ще ${p.left} голосів — і приз ${p.full}⭐`
         : p.next !== undefined
-          ? `💰 Приз ${p.stars}⭐ · ще ${p.left} голосів — і приз ${p.next}⭐!`
+          ? `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} · ще ${p.left} голосів — і приз ${p.next}⭐!`
           : p.left > 0
-          ? `💰 Приз ${p.stars}⭐ · ще ${p.left} голосів до росту`
-          : `💰 Приз ${p.stars}⭐ — росте з кожним голосом!`,
+          ? `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} · ще ${p.left} голосів до росту`
+          : `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} — росте з кожним голосом!`,
     prizeHint: (p) =>
       (p.minVotes > 0 ? `💰 Менше ${p.minVotes} платних голосів за батл — приз ${p.reduced}⭐. ` : '💰 ') +
       (p.stepVotes > 0
@@ -1134,7 +1137,8 @@ export const uk: Locale = {
         (p.current ? `\n\n${p.current}` : ''),
       current: (p) =>
         `Зараз «${p.battle}»: платних голосів — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` +
-        (p.full !== undefined ? ` (до призу ${p.full}⭐ ще ${p.left})` : p.next !== undefined ? ` (до призу ${p.next}⭐ ще ${p.left})` : p.left > 0 ? ` (до росту ще ${p.left})` : ' — росте!'),
+        (p.full !== undefined ? ` (до призу ${p.full}⭐ ще ${p.left})` : p.next !== undefined ? ` (до призу ${p.next}⭐ ще ${p.left})` : p.left > 0 ? ` (до росту ще ${p.left})` : ' — росте!') +
+        (p.second ? `, 2 місцю — <b>${p.second}⭐</b>` : ''),
       enable: '✅ Увімкнути',
       disable: '⛔ Вимкнути',
       baseButton: (n) => `⭐ Приз: ${n}`,
@@ -1150,12 +1154,15 @@ export const uk: Locale = {
       askStepStars: 'На скільки зірок росте приз за сходинку? Наприклад <code>50</code>.',
       stepRule: (p) => `\n🪜 Після <b>${p.threshold}</b> голосів кожні <b>${p.votes}</b> платних голосів — <b>+${p.stars}⭐</b> до призу.`,
       minRule: (p) => `\n📉 Менше <b>${p.minVotes}</b> платних голосів за батл — приз <b>${p.reduced}⭐</b>.`,
+      secondRule: (percent) => `\n🥈 2 місце отримує <b>${percent}%</b> від призу переможця.`,
+      secondButton: (percent) => (percent > 0 ? `🥈 2 місце: ${percent}% від призу` : '🥈 Приз 2 місцю: вимк'),
       askBase: 'Надішли початковий приз у зірках, наприклад <code>300</code>.',
       askThreshold: 'Після скількох платних голосів приз починає рости? Наприклад <code>600</code>.',
       askRate: 'Скільки зірок додає кожен голос понад поріг? Наприклад <code>0,5</code> або <code>1</code>.',
       invalid: 'Потрібне число, наприклад 300 (для «за голос» — 0,5).',
       saved: '✅ Збережено.',
       toPay: (p) => `🏆 <b>Батл «${p.battle}» завершено.</b>\nПереможець: ${p.who}\n💰 Приз до виплати: <b>${p.stars}⭐</b> (платних голосів за батл: ${p.paid}).`,
+      toPaySecond: (p) => `🥈 2 місце: ${p.who}\n💰 Приз до виплати: <b>${p.stars}⭐</b>.`,
     },
   },
 };

@@ -77,6 +77,7 @@ export const ru = {
     prizeFixed: (p: { stars: number }) => `${p.stars} ⭐`,
     prizeUpTo: (p: { stars: number }) => `до ${p.stars} ⭐`,
     prizeGrowing: (p: { stars: number }) => `от ${p.stars} ⭐ и растёт с голосами`,
+    prizeSecond: (percent: number) => ` · 🥈 2 место — ${percent}% от приза`,
   },
 
   rules: {
@@ -257,6 +258,8 @@ export const ru = {
     announceNoEntries: (title: string) => `😔 Батл «${title}» не состоялся: не было ни одной работы.`,
     winnerPrize: (p: { stars: number; contact: string | null }) =>
       `\n\n💰 Твой приз: <b>${p.stars}⭐</b>. Выплатим в течение 24 часов` + (p.contact ? ` — если что, пиши ${p.contact}.` : '.'),
+    secondPrizeDm: (p: { title: string; stars: number; contact: string | null }) =>
+      `🥈 Твоя работа заняла 2 место в батле «${p.title}» — сильная борьба! 💪\n\n💰 Твой приз: <b>${p.stars}⭐</b>. Выплатим в течение 24 часов` + (p.contact ? ` — если что, пиши ${p.contact}.` : '.'),
     winnerDm: (title: string) => `🏆 Поздравляем! Твоя работа победила в батле «${title}»! 🎉`,
     byeDm: (round: number) => `➡️ Твоя работа проходит в следующий раунд без голосования (раунд ${round}: нечётное число работ, а твою прислали последней). Удачи дальше! 🔥`,
     byeGoalPassed: (goal: number) => `🎉 Твоя работа набрала ${goal} голосов и проходит в следующий раунд!`,
@@ -317,14 +320,14 @@ export const ru = {
       `${p.tiebreak ? '⚡ Переголосование! ' : ''}${p.final ? p.roundName : `${p.roundName} · Пара ${p.duel}`}`,
     voteButton: (p: { side: number; votes: number }) => `Поддержать ${p.side} · ${p.votes}`,
     endsAtButton: (time: string) => `⏱ Голосование до ${time}`,
-    prizeButton: (p: { stars: number; left: number; full?: number; next?: number }) =>
+    prizeButton: (p: { stars: number; left: number; full?: number; next?: number; second?: number }) =>
       p.full !== undefined
-        ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов — и приз ${p.full}⭐`
+        ? `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} · ещё ${p.left} голосов — и приз ${p.full}⭐`
         : p.next !== undefined
-          ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов — и приз ${p.next}⭐!`
+          ? `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} · ещё ${p.left} голосов — и приз ${p.next}⭐!`
           : p.left > 0
-          ? `💰 Приз ${p.stars}⭐ · ещё ${p.left} голосов до роста`
-          : `💰 Приз ${p.stars}⭐ — растёт с каждым голосом!`,
+          ? `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} · ещё ${p.left} голосов до роста`
+          : `💰 Приз ${p.stars}⭐${p.second ? ` · 🥈 ${p.second}⭐` : ''} — растёт с каждым голосом!`,
     prizeHint: (p: { threshold: number; perVote: string; minVotes: number; reduced: number; stepVotes: number; stepStars: number }) =>
       (p.minVotes > 0 ? `💰 Меньше ${p.minVotes} платных голосов за батл — приз ${p.reduced}⭐. ` : '💰 ') +
       (p.stepVotes > 0
@@ -1201,9 +1204,10 @@ export const ru = {
         'Считаются только платные голоса (звёзды и банка) во всех парах батла. Бесплатные, бонусные за друзей и добавленные вручную — не считаются. ' +
         'Под кнопками каждой пары строка «💰 Приз …» обновляется раз в 2–3 минуты.' +
         (p.current ? `\n\n${p.current}` : ''),
-      current: (p: { battle: string; paid: number; stars: number; left: number; full?: number; next?: number }) =>
+      current: (p: { battle: string; paid: number; stars: number; left: number; full?: number; next?: number; second?: number }) =>
         `Сейчас «${p.battle}»: платных голосов — <b>${p.paid}</b>, приз — <b>${p.stars}⭐</b>` +
-        (p.full !== undefined ? ` (до приза ${p.full}⭐ ещё ${p.left})` : p.next !== undefined ? ` (до приза ${p.next}⭐ ещё ${p.left})` : p.left > 0 ? ` (до роста ещё ${p.left})` : ' — растёт!'),
+        (p.full !== undefined ? ` (до приза ${p.full}⭐ ещё ${p.left})` : p.next !== undefined ? ` (до приза ${p.next}⭐ ещё ${p.left})` : p.left > 0 ? ` (до роста ещё ${p.left})` : ' — растёт!') +
+        (p.second ? `, 2 месту — <b>${p.second}⭐</b>` : ''),
       enable: '✅ Включить',
       disable: '⛔ Выключить',
       baseButton: (n: number) => `⭐ Приз: ${n}`,
@@ -1219,6 +1223,8 @@ export const ru = {
       askStepStars: 'На сколько звёзд растёт приз за ступеньку? Например <code>50</code>.',
       stepRule: (p: { threshold: number; votes: number; stars: number }) => `\n🪜 После <b>${p.threshold}</b> голосов каждые <b>${p.votes}</b> платных голосов — <b>+${p.stars}⭐</b> к призу.`,
       minRule: (p: { minVotes: number; reduced: number }) => `\n📉 Меньше <b>${p.minVotes}</b> платных голосов за батл — приз <b>${p.reduced}⭐</b>.`,
+      secondRule: (percent: number) => `\n🥈 2 место получает <b>${percent}%</b> от приза победителя.`,
+      secondButton: (percent: number) => (percent > 0 ? `🥈 2 место: ${percent}% от приза` : '🥈 Приз 2 месту: выкл'),
       askBase: 'Пришли начальный приз в звёздах, например <code>300</code>.',
       askThreshold: 'После скольких платных голосов приз начинает расти? Например <code>600</code>.',
       askRate: 'Сколько звёзд добавляет каждый голос сверх порога? Например <code>0,5</code> или <code>1</code>.',
@@ -1226,6 +1232,7 @@ export const ru = {
       saved: '✅ Сохранено.',
       toPay: (p: { battle: string; who: string; stars: number; paid: number }) =>
         `🏆 <b>Батл «${p.battle}» закончен.</b>\nПобедитель: ${p.who}\n💰 Приз к выплате: <b>${p.stars}⭐</b> (платных голосов за батл: ${p.paid}).`,
+      toPaySecond: (p: { who: string; stars: number }) => `🥈 2 место: ${p.who}\n💰 Приз к выплате: <b>${p.stars}⭐</b>.`,
     },
   },
 };

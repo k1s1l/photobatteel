@@ -256,13 +256,13 @@ describe('growing prize', () => {
     const admin = await createAdmin(ctx);
     await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 300, prizeThreshold: 600, prizePerHundred: 50 }, null);
     const duel = await activeDuel();
-    expect(await ctx.services.battles.prizeState(duel.battleId)).toEqual({ stars: 300, left: 600, paidVotes: 0 });
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toEqual({ stars: 300, left: 600, paidVotes: 0, second: 0 });
 
     const buyer = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 1000 } });
     await ctx.services.payments.spendVotes(buyer, duel.photoAId, 700);
     // Votes an admin adds by hand do not count.
     await ctx.services.battles.adjustVotes(duel.id, 'B', 50, admin.id);
-    expect(await ctx.services.battles.prizeState(duel.battleId)).toEqual({ stars: 350, left: 0, paidVotes: 700 });
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toEqual({ stars: 350, left: 0, paidVotes: 700, second: 0 });
 
     await ctx.services.battles.refreshButtons(duel.id);
     const markup = JSON.stringify(ctx.telegram.callsOf('editMessageReplyMarkup').at(-1)!.args[1]);
@@ -272,6 +272,23 @@ describe('growing prize', () => {
     await expireDuels(ctx);
     const texts = ctx.telegram.callsOf('sendMessage').map((c) => String(c.args[0]));
     expect(texts.some((t) => t.includes('Приз к выплате') && t.includes('350⭐'))).toBe(true);
+  });
+
+  it('second place gets 25% of the prize: shown under the buttons, told in a DM, admins told what to pay', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 300, prizeThreshold: 600, prizePerHundred: 50, prizeSecondPercent: 25 }, null);
+    const duel = await activeDuel();
+    const buyer = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 1000 } });
+    await ctx.services.payments.spendVotes(buyer, duel.photoAId, 700);
+    await ctx.services.payments.spendVotes(buyer, duel.photoBId!, 10);
+    expect(await ctx.services.battles.prizeState(duel.battleId)).toMatchObject({ stars: 355, second: 88 });
+    await ctx.services.battles.refreshButtons(duel.id);
+    expect(JSON.stringify(ctx.telegram.callsOf('editMessageReplyMarkup').at(-1)!.args[1])).toContain('🥈 88⭐');
+
+    await expireDuels(ctx);
+    const runnerUp = await ctx.prisma.photo.findUniqueOrThrow({ where: { id: duel.photoBId! }, include: { user: true } });
+    const calls = ctx.telegram.callsOf('sendMessage');
+    expect(calls.some((c) => c.chatId === Number(runnerUp.user.telegramId) && String(c.args[0]).includes('2 место') && String(c.args[0]).includes('88⭐'))).toBe(true);
+    expect(calls.some((c) => String(c.args[0]).includes('🥈 2 место') && String(c.args[0]).includes('к выплате'))).toBe(true);
   });
 
   it('edits again the pairs whose prize row fell behind (an edit Telegram refused is retried)', async () => {
