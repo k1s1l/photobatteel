@@ -304,7 +304,7 @@ describe('growing prize', () => {
   it('edits again the pairs whose prize row fell behind (an edit Telegram refused is retried)', async () => {
     await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 100, prizeThreshold: 0, prizePerHundred: 50 }, null);
     const duel = await activeDuel();
-    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).prizeShown).toBe('100:0');
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).prizeShown).toBe('100:0:::0');
     const buyer = await ctx.prisma.user.update({ where: { id: (await createUser(ctx)).id }, data: { voteBalance: 100 } });
     await ctx.services.payments.spendVotes(buyer, duel.photoAId, 20);
 
@@ -321,10 +321,21 @@ describe('growing prize', () => {
 
     // Once the edit went through, nothing more is scheduled.
     await ctx.services.battles.refreshButtons(duel.id);
-    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).prizeShown).toBe('110:0');
+    expect((await ctx.prisma.duel.findUniqueOrThrow({ where: { id: duel.id } })).prizeShown).toBe('110:0:::0');
     ctx.scheduler.voteRefreshes.length = 0;
     await ctx.services.battles.tick(new Date(t0 + 6 * 60_000));
     expect(ctx.scheduler.voteRefreshes).not.toContain(duel.id);
+  });
+
+  it('redraws the prize row when only the target prize changed (admin set 650 → 300 with no new votes)', async () => {
+    await ctx.services.settings.update({ prizeEnabled: true, prizeBase: 650, prizeThreshold: 400, prizePerHundred: 50, prizeMinVotes: 400, prizeReduced: 100 }, null);
+    const duel = await activeDuel();
+    await ctx.services.settings.update({ prizeBase: 300 }, null);
+    ctx.scheduler.voteRefreshes.length = 0;
+    await ctx.services.battles.tick(new Date(Date.now() + 1000));
+    expect(ctx.scheduler.voteRefreshes).toContain(duel.id);
+    await ctx.services.battles.refreshButtons(duel.id);
+    expect(JSON.stringify(ctx.telegram.callsOf('editMessageReplyMarkup').at(-1)!.args[1])).toContain('приз 300⭐');
   });
 
   it('shows nothing when switched off', async () => {

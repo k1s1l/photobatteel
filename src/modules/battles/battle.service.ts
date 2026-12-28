@@ -33,9 +33,9 @@ const FALLBACK_TEXT = '👇';
 /** How often the prize row under all pairs may be updated. */
 const PRIZE_REFRESH_MS = 2 * 60_000;
 
-/** What the prize row shows, to tell pairs that are behind ("stars:left"; null = no row). */
+/** What the prize row shows, to tell pairs that are behind (every number in the row; null = no row). */
 function prizeKey(prize: PrizeState | null): string | null {
-  return prize ? `${prize.stars}:${prize.left}` : null;
+  return prize ? [prize.stars, prize.left, prize.full ?? '', prize.next ?? '', prize.second].join(':') : null;
 }
 
 type DuelWithPhotos = Duel & { photoA: Photo; photoB: Photo | null; photoC: Photo | null; photoD: Photo | null; photoE: Photo | null; photoF: Photo | null; photoG: Photo | null; photoH: Photo | null; battle: Battle };
