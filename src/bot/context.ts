@@ -8,11 +8,17 @@ import type { Services } from '../services.js';
 import type { Env } from '../config/env.js';
 import type { StageVariant, TemplateKey } from '../modules/duels/templates.js';
 
+/** Topics of the 🆘 support menu. */
+export type SupportTopic = 'nocode' | 'novotes' | 'prize' | 'battle' | 'coop' | 'other';
+
 export type AdminInputAction = 'delete' | 'block' | 'unblock' | 'find' | 'package_price' | 'transfer_details' | 'final_spot_price' | 'final_spot_price_card' | 'final_spot_grant' | 'admin_add' | 'package_bonus' | 'payment_find' | 'prize_base' | 'prize_threshold' | 'prize_rate' | 'prize_min' | 'prize_reduced' | 'prize_step_votes' | 'prize_step_stars' | 'prize_second_from' | 'preset_name' | 'giveaway_prize' | 'giveaway_goal' | 'giveaway_draw';
 
 /** What the bot expects from the user next. */
 export type ConversationState =
   | { kind: 'awaiting_photo' }
+  | { kind: 'support'; topic: SupportTopic }
+  | { kind: 'support_reply'; userId: number }
+  | { kind: 'support_grant'; userId: number }
   | { kind: 'admin_input'; action: AdminInputAction; packageId?: number; prize?: string; photo?: boolean }
   | { kind: 'giveaway_mode'; prize: string }
   | { kind: 'giveaway_confirm'; prize: string; goal: number | null; friends: number; drawAt: string | null; photo: boolean }
@@ -30,6 +36,8 @@ export type ConversationState =
 
 export interface SessionData {
   state?: ConversationState;
+  /** When the user last wrote to support (ms), to stop floods. */
+  supportAt?: number;
 }
 
 export interface AppContextDeps {

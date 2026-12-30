@@ -104,7 +104,8 @@ export function registerCommonHandlers(bot: Telegraf<BotContext>): void {
   bot.command('rules', showRules);
   bot.hears(allTranslations((l) => l.menu.rules), showRules);
 
-  const showHelp = (ctx: BotContext) => ctx.reply(ctx.locale.help.text, { parse_mode: 'HTML' });
+  const showHelp = (ctx: BotContext) =>
+    ctx.reply(ctx.locale.help.text, { parse_mode: 'HTML', reply_markup: inline([[button(ctx.locale.support.menuButton, 'sup:m')]]) });
   bot.help(showHelp);
   bot.hears(allTranslations((l) => l.menu.help), showHelp);
 

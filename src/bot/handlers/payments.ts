@@ -9,7 +9,8 @@ import { allTranslations } from '../../i18n/index.js';
 import { isDomainError } from '../../lib/errors.js';
 import { escapeHtml } from '../../lib/format.js';
 import { formatCardPrice } from '../../modules/payments/payment.service.js';
-import { currentUser, type BotContext } from '../context.js';
+import { currentUser, setState, type BotContext } from '../context.js';
+import { showSupport } from './support.js';
 import { answer, matchInt, matchString } from '../helpers.js';
 import { button, inline } from '../keyboards.js';
 
@@ -119,7 +120,10 @@ export async function sendTransferOrder(ctx: BotContext, order: { payment: Payme
 export function registerPaymentHandlers(bot: Telegraf<BotContext>): void {
   bot.hears(allTranslations((l) => l.menu.votes), showVotesMenu);
   bot.command('votes', showVotesMenu);
-  bot.command('paysupport', async (ctx) => ctx.reply(ctx.locale.payments.support(await ctx.deps.services.notifications.contact()), { parse_mode: 'HTML' }));
+  bot.command('paysupport', async (ctx) => {
+    setState(ctx, undefined);
+    await showSupport(ctx);
+  });
   bot.command('terms', (ctx) => ctx.reply(ctx.locale.payments.terms, { parse_mode: 'HTML' }));
 
   bot.action(/^pay:side:(\d+):([a-h])$/, async (ctx) => {

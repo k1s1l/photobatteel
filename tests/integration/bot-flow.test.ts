@@ -900,3 +900,56 @@ describe('bot: call friends and boosts', () => {
     expect(JSON.stringify(api.filter((c) => c.method === 'sendMessage').at(-1)!.payload.reply_markup)).not.toContain('boost:claim');
   });
 });
+
+describe('bot: support', () => {
+  it('passes a user message to admins, the admin reply back, and credits votes for a transfer without a code', async () => {
+    await sendText(ADMIN_TG_ID, '/start');
+    await sendText(31, '/support');
+    expect(texts('sendMessage').at(-1)).toContain('🆘 Поддержка');
+
+    // Topic with an instant answer, then "write to support".
+    await press(31, 'sup:t:nocode');
+    expect(texts('editMessageText').at(-1)).toContain('до 30 минут');
+    await press(31, 'sup:w:nocode');
+    await sendText(31, 'Скинул 50 грн без кода в 14:05, Иван');
+    expect(texts('sendMessage').at(-1)).toContain('✅ Отправлено');
+
+    const toAdmin = ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === ADMIN_TG_ID).at(-1)!;
+    expect(String(toAdmin.args[0])).toContain('💳 Оплатил без кода');
+    const copied = ctx.telegram.callsOf('copyMessage').filter((c) => c.chatId === ADMIN_TG_ID);
+    expect(copied).toHaveLength(1);
+    expect(JSON.stringify(copied[0]!.args[2])).toContain('sup:r:');
+
+    // A second message right away is held back (flood guard).
+    await press(31, 'sup:w:other');
+    await sendText(31, 'ещё');
+    expect(texts('sendMessage').at(-1)).toContain('Подожди');
+
+    const user = (await ctx.prisma.user.findFirstOrThrow({ where: { telegramId: 31n } }))!;
+    // Admin replies.
+    await press(ADMIN_TG_ID, `sup:r:${user.id}`);
+    await sendText(ADMIN_TG_ID, 'Нашли перевод, сейчас зачислим');
+    expect(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === 31).map((c) => String(c.args[0]))).toContain('💬 <b>Ответ поддержки:</b>');
+    expect(ctx.telegram.callsOf('copyMessage').filter((c) => c.chatId === 31)).toHaveLength(1);
+    expect(texts('sendMessage').at(-1)).toContain('✅ Ответ отправлен');
+
+    // Admin credits 60 votes for 50 UAH: a paid transfer on the balance.
+    await press(ADMIN_TG_ID, `sup:g:${user.id}`);
+    await sendText(ADMIN_TG_ID, 'много');
+    expect(texts('sendMessage').at(-1)).toContain('Не понял');
+    await sendText(ADMIN_TG_ID, '50 60');
+    expect(texts('sendMessage').at(-1)).toContain('Зачислено 60 гол.');
+    const after = await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.voteBalance).toBe(user.voteBalance + 60);
+    const payment = await ctx.prisma.payment.findFirstOrThrow({ where: { userId: user.id } });
+    expect(payment).toMatchObject({ method: 'TRANSFER', status: 'PAID', amount: 5000, votes: 60 });
+    expect(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === 31).some((c) => String(c.args[0]).includes('зачислил <b>60</b>'))).toBe(true);
+  });
+
+  it('does not let a regular user use the admin support buttons', async () => {
+    const { user } = await ctx.services.users.upsertFromTelegram({ id: 32, first_name: 'X' });
+    await press(33, `sup:g:${user.id}`);
+    await sendText(33, '50 60');
+    expect(await ctx.prisma.payment.count()).toBe(0);
+  });
+});

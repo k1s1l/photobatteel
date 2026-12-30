@@ -835,6 +835,33 @@ export class PaymentService {
   }
 
   /**
+   * A transfer an admin matched by hand without an order (e.g. sent without a code
+   * after the pair closed, reported through support): recorded as a paid transfer
+   * and credited to the buyer's balance, so it shows in their history and counts
+   * in the prize once the votes are given.
+   */
+  async grantManualTransfer(userId: number, amount: number, votes: number, actorUserId: number): Promise<{ balance: number; paymentId: number }> {
+    if (!Number.isSafeInteger(amount) || amount < 1 || !Number.isSafeInteger(votes) || votes < 1) throw new RangeError('amount and votes must be positive');
+    return this.prisma.$transaction(async (tx) => {
+      const payment = await tx.payment.create({
+        data: { userId, votes, method: 'TRANSFER', currency: this.options.cardCurrency, amount, status: 'PAID', paidAt: new Date(), confirmedById: actorUserId },
+      });
+      const user = await tx.user.update({ where: { id: userId }, data: { voteBalance: { increment: votes } } });
+      await this.activity.log(
+        {
+          action: 'PAYMENT_SUCCEEDED',
+          userId,
+          entityType: 'Payment',
+          entityId: payment.id,
+          details: { method: 'TRANSFER', amount, currency: this.options.cardCurrency, votes, manual: true, by: actorUserId },
+        },
+        tx,
+      );
+      return { balance: user.voteBalance, paymentId: payment.id };
+    });
+  }
+
+  /**
    * A transfer on the selected jar that no order took: admins are told at once
    * (once per transaction), with buttons for the recent orders it may belong to.
    */

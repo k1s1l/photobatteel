@@ -22,7 +22,7 @@ export class RedisSessionStore implements AsyncSessionStore<SessionData> {
   }
 
   async set(key: string, value: SessionData): Promise<void> {
-    if (!value.state) {
+    if (!value.state && !value.supportAt) {
       await this.redis.del(this.prefix + key);
       return;
     }

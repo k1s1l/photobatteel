@@ -12,6 +12,7 @@ import { registerFinalSpotHandlers } from './handlers/final-spots.js';
 import { registerReferralHandlers } from './handlers/referrals.js';
 import { registerGiveawayHandlers } from './handlers/giveaway.js';
 import { registerVoteHandlers } from './handlers/votes.js';
+import { registerSupportHandlers } from './handlers/support.js';
 import { channelPosts } from './middlewares/channel-posts.js';
 import { chatFilter } from './middlewares/chat-filter.js';
 import { errorBoundary } from './middlewares/error-boundary.js';
@@ -45,6 +46,8 @@ export function createBot(bot: Telegraf<BotContext>, deps: AppContextDeps, redis
 
   registerVoteHandlers(bot);
   registerAdminHandlers(bot);
+  // Support dialogs take text and screenshots before the photo-submission handlers do.
+  registerSupportHandlers(bot);
   registerCommonHandlers(bot);
   registerSubmissionHandlers(bot);
   registerMyPhotosHandlers(bot);
