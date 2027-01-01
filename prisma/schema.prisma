@@ -452,6 +452,15 @@ model Giveaway {
   drawAt         DateTime?
   /// Simple giveaways: only people who sent a photo to a battle after the start can take part
   photoRequired  Boolean        @default(false)
+  /// Ticket giveaway: channel + discussion chat subscription to join; +1 ticket for a photo, +1 per friend (up to 3)
+  tickets        Boolean        @default(false)
+  /// The channel's discussion chat people must be in (ticket giveaways)
+  chatId         BigInt?
+  chatLink       String?
+  /// Published with the result: tickets in the draw, the ticket that won, and how many the winner had
+  ticketsTotal   Int?
+  winningTicket  Int?
+  winnerTickets  Int?
   entries        GiveawayEntry[]
   drawnAt        DateTime?
 

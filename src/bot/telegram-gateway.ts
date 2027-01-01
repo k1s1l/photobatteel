@@ -61,6 +61,13 @@ export class TelegrafGateway implements TelegramGateway {
     return member.status === 'restricted' && member.is_member;
   }
 
+  async linkedChat(channelId: ChatId): Promise<{ id: number; link: string | null } | null> {
+    const channel = (await this.telegram.getChat(channelId)) as { linked_chat_id?: number };
+    if (!channel.linked_chat_id) return null;
+    const chat = (await this.telegram.getChat(channel.linked_chat_id)) as { username?: string; invite_link?: string };
+    return { id: channel.linked_chat_id, link: chat.username ? `https://t.me/${chat.username}` : (chat.invite_link ?? null) };
+  }
+
   async copyMessage(chatId: ChatId, fromChatId: ChatId, messageId: number, options: { replyMarkup?: InlineKeyboardMarkup } = {}): Promise<void> {
     await this.telegram.copyMessage(chatId, fromChatId, messageId, options.replyMarkup ? { reply_markup: options.replyMarkup } : {});
   }

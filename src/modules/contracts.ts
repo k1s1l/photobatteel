@@ -38,6 +38,8 @@ export interface TelegramGateway {
   userBoosts(chatId: ChatId, userId: number): Promise<{ id: string; expiresAt: Date }[]>;
   /** True when the user is a member (or admin/owner) of the chat. */
   isChatMember(chatId: ChatId, userId: number): Promise<boolean>;
+  /** The channel's linked discussion chat (id and a link people can open), or null. */
+  linkedChat(channelId: ChatId): Promise<{ id: number; link: string | null } | null>;
   /** Returns a successful Telegram Stars payment to the user. */
   refundStarPayment(userId: number, telegramChargeId: string): Promise<void>;
   /** Downloads a file by file_id, rejecting files larger than `maxBytes`. */

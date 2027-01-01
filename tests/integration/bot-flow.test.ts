@@ -953,3 +953,19 @@ describe('bot: support', () => {
     expect(await ctx.prisma.payment.count()).toBe(0);
   });
 });
+
+describe('bot: ticket giveaway', () => {
+  it('shows the join screen with the tickets and a button to the chat when not in it', async () => {
+    ctx.telegram.linked = { id: -100555, link: 'https://t.me/clash_chat' };
+    await ctx.services.giveaways.create({ prize: 'NFT', goal: null, tickets: true, drawAt: new Date(Date.now() + 3_600_000) }, null);
+    ctx.telegram.chatNonMembers.set(-100555, new Set([41]));
+    await sendText(41, '/start gw');
+    const notIn = api.filter((c) => c.method === 'sendMessage').at(-1)!;
+    expect(String(notIn.payload.text)).toContain('вступи в наш чат');
+    expect(JSON.stringify(notIn.payload.reply_markup)).toContain('https://t.me/clash_chat');
+
+    ctx.telegram.chatNonMembers.clear();
+    await press(41, 'gw:show');
+    expect(texts('sendMessage').at(-1)).toContain('Твои билеты: <b>1</b>');
+  });
+});

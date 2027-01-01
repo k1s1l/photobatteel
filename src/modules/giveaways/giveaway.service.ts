@@ -9,6 +9,8 @@ import type { BotIdentity, ChannelInfo, TelegramGateway } from '../contracts.js'
 import type { NotificationService } from '../notifications/notification.service.js';
 
 export const GIVEAWAY_FRIENDS = 5;
+/** Ticket giveaways: friends beyond this many bring no more tickets. */
+export const TICKET_FRIENDS_MAX = 3;
 export const MAX_PRIZE_LENGTH = 100;
 export const MAX_SUBSCRIBER_GOAL = 10_000_000;
 /** How often the background tick asks Telegram for the subscriber count. */
@@ -23,7 +25,21 @@ export interface GiveawayStats {
   subscribers: number | null;
 }
 
-export type JoinResult = 'none' | 'friends' | 'notSubscribed' | 'noPhoto' | 'joined' | 'already';
+export type JoinResult = 'none' | 'friends' | 'notSubscribed' | 'notInChat' | 'noPhoto' | 'joined' | 'already';
+
+/** Tickets of one person in a ticket giveaway: 1 for the subscriptions, +1 for a photo, +1 per friend (up to TICKET_FRIENDS_MAX). */
+export interface Tickets {
+  photo: boolean;
+  friends: number;
+  total: number;
+}
+
+/** The channel has no discussion chat, or the bot cannot see who is in it. */
+export class GiveawayChatError extends Error {
+  constructor(readonly reason: 'no_chat' | 'bot_not_in_chat') {
+    super(reason);
+  }
+}
 
 /** Entries that count as "sent a photo to the battle" (not drafts, not rejected or withdrawn). */
 const SUBMITTED = ['PENDING_MODERATION', 'ACCEPTED', 'IN_BATTLE', 'ELIMINATED', 'WINNER'] as const;
@@ -33,6 +49,11 @@ export interface DrawResult {
   winner: User;
   friends: number;
   entrants: number;
+}
+
+export interface TicketStats {
+  entrants: number;
+  tickets: number;
 }
 
 /**
@@ -112,7 +133,7 @@ export class GiveawayService {
       const entries = await this.prisma.giveawayEntry.findMany({ where: { giveawayId: giveaway.id }, select: { userId: true } });
       const ids = new Set(entries.map((entry) => entry.userId));
       // With the photo condition everyone who sent a photo takes part, pressed "Take part" or not (subscription is checked at the draw).
-      if (giveaway.photoRequired) {
+      if (giveaway.photoRequired && !giveaway.tickets) {
         const authors = await this.prisma.photo.findMany({ where: this.photoFilter(giveaway), select: { userId: true }, distinct: ['userId'] });
         for (const { userId } of authors) ids.add(userId);
       }
@@ -150,25 +171,88 @@ export class GiveawayService {
   }
 
   /**
+   * Tickets of each of `userIds` (ticket giveaways): 1 each, +1 for a photo sent to
+   * the battle since the start, +1 per friend counted since the start (up to 3).
+   */
+  async ticketCounts(giveaway: Giveaway, userIds: number[]): Promise<Map<number, Tickets>> {
+    const result = new Map<number, Tickets>();
+    if (userIds.length === 0) return result;
+    const authors = await this.prisma.photo.findMany({ where: { userId: { in: userIds }, ...this.photoFilter(giveaway) }, select: { userId: true }, distinct: ['userId'] });
+    const withPhoto = new Set(authors.map((a) => a.userId));
+    const groups = await this.prisma.user.groupBy({
+      by: ['referredById'],
+      where: { referredById: { in: userIds }, referralCountedAt: { gte: giveaway.createdAt } },
+      _count: { _all: true },
+    });
+    const friends = new Map(groups.map((g) => [g.referredById!, Math.min(g._count._all, TICKET_FRIENDS_MAX)]));
+    for (const id of userIds) {
+      const photo = withPhoto.has(id);
+      const f = friends.get(id) ?? 0;
+      result.set(id, { photo, friends: f, total: 1 + (photo ? 1 : 0) + f });
+    }
+    return result;
+  }
+
+  /** One person's tickets (shown to them in the bot). */
+  async ticketsOf(giveaway: Giveaway, userId: number): Promise<Tickets> {
+    return (await this.ticketCounts(giveaway, [userId])).get(userId)!;
+  }
+
+  /** Who is in and how many tickets there are in all (posted before the draw). */
+  async ticketStats(giveaway: Giveaway): Promise<TicketStats> {
+    const ids = await this.entrantIds(giveaway);
+    const counts = await this.ticketCounts(giveaway, ids);
+    let tickets = 0;
+    for (const t of counts.values()) tickets += t.total;
+    return { entrants: ids.length, tickets };
+  }
+
+  /** Posts in the channel how many people and tickets take part (before the draw, for trust). */
+  async announceTickets(id: number): Promise<TicketStats | null> {
+    const giveaway = await this.prisma.giveaway.findUnique({ where: { id } });
+    if (!giveaway?.tickets || giveaway.status !== 'ACTIVE') return null;
+    const stats = await this.ticketStats(giveaway);
+    await this.telegram.sendMessage(this.channel.id, this.locale.giveaway.channelTicketStats({ prize: escapeHtml(giveaway.prize), ...stats }), {
+      parseMode: 'HTML',
+      ...(giveaway.postMessageId ? { replyToMessageId: giveaway.postMessageId } : {}),
+    });
+    return stats;
+  }
+
+  /**
    * Starts a giveaway and posts it in the channel with a "Take part" button.
    * `friends` 0 is a simple giveaway: subscribers take part with one press and
    * the bot draws by itself at `drawAt` (`drawText` is that time for the post).
    */
   async create(
-    input: { prize: string; goal: number | null; friends?: number; drawAt?: Date | null; drawText?: string; photo?: boolean },
+    input: { prize: string; goal: number | null; friends?: number; drawAt?: Date | null; drawText?: string; photo?: boolean; tickets?: boolean; checkMember?: number },
     actorUserId: number | null,
   ): Promise<Giveaway> {
-    const friendsNeeded = input.friends ?? GIVEAWAY_FRIENDS;
+    const tickets = !!input.tickets;
+    const friendsNeeded = tickets ? 0 : (input.friends ?? GIVEAWAY_FRIENDS);
     const drawAt = friendsNeeded === 0 ? (input.drawAt ?? null) : null;
-    const photoRequired = friendsNeeded === 0 && !!input.photo;
+    const photoRequired = friendsNeeded === 0 && !tickets && !!input.photo;
     const prize = input.prize.replace(/\s+/g, ' ').trim();
     if (prize.length === 0 || prize.length > MAX_PRIZE_LENGTH) throw new RangeError('Invalid prize');
     if (input.goal !== null && (!Number.isSafeInteger(input.goal) || input.goal < 1 || input.goal > MAX_SUBSCRIBER_GOAL)) throw new RangeError('Invalid goal');
     if (await this.active()) throw new DomainError('INVALID_STATE');
+    // Ticket giveaways need the channel's discussion chat, and the bot must be able to see its members.
+    const chat = tickets ? await this.telegram.linkedChat(this.channel.id) : null;
+    if (tickets && !chat) throw new GiveawayChatError('no_chat');
+    if (chat && input.checkMember) {
+      try {
+        await this.telegram.isChatMember(chat.id, input.checkMember);
+      } catch {
+        throw new GiveawayChatError('bot_not_in_chat');
+      }
+    }
 
-    const giveaway = await this.prisma.giveaway.create({ data: { prize, subscriberGoal: friendsNeeded === 0 ? null : input.goal, friendsNeeded, drawAt, photoRequired, createdById: actorUserId } });
-    const text =
-      friendsNeeded === 0
+    const giveaway = await this.prisma.giveaway.create({
+      data: { prize, subscriberGoal: friendsNeeded === 0 ? null : input.goal, friendsNeeded, drawAt, photoRequired, tickets, chatId: chat ? BigInt(chat.id) : null, chatLink: chat?.link ?? null, createdById: actorUserId },
+    });
+    const text = tickets
+      ? this.locale.giveaway.channelPostTickets({ prize: escapeHtml(prize), draw: drawAt ? (input.drawText ?? null) : null, max: TICKET_FRIENDS_MAX, bot: this.bot.username })
+      : friendsNeeded === 0
         ? this.locale.giveaway.channelPostSimple({ prize: escapeHtml(prize), draw: drawAt ? (input.drawText ?? null) : null, photo: photoRequired, bot: this.bot.username })
         : this.locale.giveaway.channelPost({ prize: escapeHtml(prize), need: giveaway.friendsNeeded, goal: input.goal });
     try {
@@ -205,6 +289,7 @@ export class GiveawayService {
     const skipped = new Set([...giveaway.skippedIds, ...(giveaway.status === 'DRAWN' && giveaway.winnerId ? [giveaway.winnerId] : [])]);
     const allEntrants = await this.entrantIds(giveaway);
     const pool = allEntrants.filter((userId) => !skipped.has(userId));
+    if (giveaway.tickets) return this.drawTickets(giveaway, pool, skipped, allEntrants.length, actorUserId);
 
     // Random order; the first candidate who passes the checks wins.
     for (let i = pool.length - 1; i > 0; i--) {
@@ -236,12 +321,73 @@ export class GiveawayService {
     return null;
   }
 
+  /**
+   * Ticket draw: every ticket is a number (people in the order they joined, each
+   * taking as many numbers as they have tickets); a random number wins. Whoever
+   * left the channel or the chat drops out with their tickets and the draw repeats.
+   */
+  private async drawTickets(giveaway: Giveaway, pool: number[], skipped: Set<number>, entrants: number, actorUserId: number | null): Promise<DrawResult | null> {
+    const joined = await this.prisma.giveawayEntry.findMany({ where: { giveawayId: giveaway.id }, orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }], select: { userId: true } });
+    const order = joined.map((entry) => entry.userId);
+    const counts = await this.ticketCounts(giveaway, order);
+    // Ticket numbers are fixed once: 1..total in the order people joined. People who
+    // dropped out keep their numbers, those numbers just cannot win.
+    let next = 1;
+    const ranges = order.map((userId) => {
+      const from = next;
+      next += counts.get(userId)!.total;
+      return { userId, from, to: next - 1 };
+    });
+    const total = next - 1;
+    // Skipped people (and the previous winner on a re-draw) keep their numbers but cannot win.
+    const inPool = new Set(pool);
+    let alive = ranges.filter((r) => inPool.has(r.userId));
+    while (alive.length > 0) {
+      const aliveTotal = alive.reduce((sum, r) => sum + (r.to - r.from + 1), 0);
+      let pick = randomInt(aliveTotal) + 1;
+      let index = 0;
+      for (; index < alive.length; index++) {
+        const size = alive[index]!.to - alive[index]!.from + 1;
+        if (pick <= size) break;
+        pick -= size;
+      }
+      const range = alive[index]!;
+      const ticket = range.from + pick - 1;
+      const candidateId = range.userId;
+      const candidate = await this.prisma.user.findUnique({ where: { id: candidateId } });
+      if (!candidate || candidate.isBlocked || !(await this.isSubscribed(candidate)) || !(await this.inChat(giveaway, candidate))) {
+        skipped.add(candidateId);
+        alive = alive.filter((r) => r.userId !== candidateId);
+        continue;
+      }
+      const mine = counts.get(candidateId)!;
+      const updated = await this.prisma.giveaway.updateMany({
+        where: { id: giveaway.id, status: giveaway.status, winnerId: giveaway.winnerId },
+        data: { status: 'DRAWN', winnerId: candidateId, drawnAt: new Date(), skippedIds: [...skipped], ticketsTotal: total, winningTicket: ticket, winnerTickets: mine.total },
+      });
+      if (updated.count === 0) throw new DomainError('INVALID_STATE');
+      const drawn = await this.prisma.giveaway.findUniqueOrThrow({ where: { id: giveaway.id } });
+      if (giveaway.status === 'ACTIVE') await this.removeJoinButton(drawn);
+      await this.activity.log({
+        action: 'SETTINGS_UPDATED',
+        userId: actorUserId,
+        entityType: 'Giveaway',
+        entityId: String(giveaway.id),
+        details: { giveaway: 'drawn', winnerId: candidateId, entrants, tickets: total, ticket, winnerTickets: mine.total },
+      });
+      await this.notifications.notifyUser(candidate, (l) => l.giveaway.youWon(escapeHtml(drawn.prize)));
+      return { giveaway: drawn, winner: candidate, friends: mine.friends, entrants };
+    }
+    return null;
+  }
+
   /** "Take part" in a simple giveaway: only subscribers of the channel get in. */
   async join(user: User): Promise<{ result: JoinResult; giveaway: Giveaway | null }> {
     const giveaway = await this.active();
     if (!giveaway) return { result: 'none', giveaway: null };
     if (giveaway.friendsNeeded > 0) return { result: 'friends', giveaway };
     if (!(await this.isSubscribed(user))) return { result: 'notSubscribed', giveaway };
+    if (giveaway.tickets && !(await this.inChat(giveaway, user))) return { result: 'notInChat', giveaway };
     if (giveaway.photoRequired) {
       const sent = await this.prisma.photo.count({ where: { userId: user.id, ...this.photoFilter(giveaway) } });
       if (sent === 0) return { result: 'noPhoto', giveaway };
@@ -278,7 +424,10 @@ export class GiveawayService {
     const giveaway = await this.prisma.giveaway.findUnique({ where: { id } });
     if (giveaway?.status !== 'DRAWN') return false;
     const entrants = (await this.entrantIds(giveaway)).length;
-    await this.telegram.sendMessage(this.channel.id, this.locale.giveaway.channelResult({ prize: escapeHtml(giveaway.prize), entrants, simple: giveaway.friendsNeeded === 0 }), {
+    const text = giveaway.tickets
+      ? this.locale.giveaway.channelResultTickets({ prize: escapeHtml(giveaway.prize), entrants, tickets: giveaway.ticketsTotal ?? 0, ticket: giveaway.winningTicket ?? 0, winnerTickets: giveaway.winnerTickets ?? 0 })
+      : this.locale.giveaway.channelResult({ prize: escapeHtml(giveaway.prize), entrants, simple: giveaway.friendsNeeded === 0 });
+    await this.telegram.sendMessage(this.channel.id, text, {
       parseMode: 'HTML',
       ...(giveaway.postMessageId ? { replyToMessageId: giveaway.postMessageId } : {}),
     });
@@ -290,6 +439,14 @@ export class GiveawayService {
     const giveaway = await this.active();
     if (!giveaway) return;
     const friends = await this.friends(giveaway, inviter.id);
+    if (giveaway.tickets) {
+      const entered = await this.prisma.giveawayEntry.findUnique({ where: { giveawayId_userId: { giveawayId: giveaway.id, userId: inviter.id } } });
+      if (entered && friends <= TICKET_FRIENDS_MAX) {
+        const tickets = await this.ticketsOf(giveaway, inviter.id);
+        await this.notifications.notifyUser(inviter, (l) => l.giveaway.ticketAdded({ prize: escapeHtml(giveaway.prize), friends, max: TICKET_FRIENDS_MAX, total: tickets.total }));
+      }
+      return;
+    }
     // Progress itself is already reported by the referral note; only the moment of joining is news.
     if (friends === giveaway.friendsNeeded) await this.notifications.notifyUser(inviter, (l) => l.giveaway.joined(escapeHtml(giveaway.prize)));
   }
@@ -314,6 +471,16 @@ export class GiveawayService {
       return await this.telegram.isChatMember(this.channel.id, Number(user.telegramId));
     } catch {
       return false; // deleted account, never joined…
+    }
+  }
+
+  /** Member of the giveaway's discussion chat (always true when the giveaway has none). */
+  private async inChat(giveaway: Giveaway, user: User): Promise<boolean> {
+    if (!giveaway.chatId) return true;
+    try {
+      return await this.telegram.isChatMember(Number(giveaway.chatId), Number(user.telegramId));
+    } catch {
+      return false;
     }
   }
 

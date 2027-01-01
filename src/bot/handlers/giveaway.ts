@@ -1,5 +1,6 @@
 import type { Telegraf } from 'telegraf';
 import { escapeHtml, formatDateTime } from '../../lib/format.js';
+import { TICKET_FRIENDS_MAX } from '../../modules/giveaways/giveaway.service.js';
 import { currentUser, type BotContext } from '../context.js';
 import { answer } from '../helpers.js';
 
@@ -35,6 +36,25 @@ async function joinSimple(ctx: BotContext): Promise<void> {
     await ctx.reply(l.simpleNotSubscribed({ prize }), {
       parse_mode: 'HTML',
       reply_markup: { inline_keyboard: [...(channel ? [[{ text: l.subscribeButton, url: channel }]] : []), [{ text: l.checkButton, callback_data: 'gw:show' }]] },
+    });
+    return;
+  }
+  if (result === 'notInChat') {
+    await ctx.reply(l.ticketsNotInChat({ prize }), {
+      parse_mode: 'HTML',
+      reply_markup: { inline_keyboard: [...(giveaway.chatLink ? [[{ text: l.chatButton, url: giveaway.chatLink }]] : []), [{ text: l.checkButton, callback_data: 'gw:show' }]] },
+    });
+    return;
+  }
+  if (giveaway.tickets) {
+    const user = currentUser(ctx);
+    const tickets = await ctx.deps.services.giveaways.ticketsOf(giveaway, user.id);
+    const link = ctx.deps.services.referrals.link(user.id);
+    const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(l.shareText)}`;
+    await ctx.reply(l.ticketsScreen({ prize, joined: result === 'joined', ...tickets, max: TICKET_FRIENDS_MAX, link, draw }), {
+      parse_mode: 'HTML',
+      link_preview_options: { is_disabled: true },
+      reply_markup: { inline_keyboard: [[{ text: ctx.locale.referrals.shareButton, url: share }], [{ text: l.checkButton, callback_data: 'gw:show' }]] },
     });
     return;
   }

@@ -101,7 +101,17 @@ export class FakeTelegram implements TelegramGateway {
 
   async isChatMember(chatId: ChatId, userId: number): Promise<boolean> {
     this.record('isChatMember', chatId, [userId]);
-    return !this.nonMembers.has(userId);
+    return !this.nonMembers.has(userId) && !this.chatNonMembers.get(chatId)?.has(userId);
+  }
+
+  /** Telegram ids that are not members of one particular chat (e.g. the discussion chat). */
+  readonly chatNonMembers = new Map<ChatId, Set<number>>();
+  /** The channel's discussion chat, or null. */
+  linked: { id: number; link: string | null } | null = null;
+
+  async linkedChat(channelId: ChatId): Promise<{ id: number; link: string | null } | null> {
+    this.record('linkedChat', channelId, []);
+    return this.linked;
   }
 
   async refundStarPayment(userId: number, telegramChargeId: string): Promise<void> {

@@ -19,9 +19,9 @@ export type ConversationState =
   | { kind: 'support'; topic: SupportTopic }
   | { kind: 'support_reply'; userId: number }
   | { kind: 'support_grant'; userId: number }
-  | { kind: 'admin_input'; action: AdminInputAction; packageId?: number; prize?: string; photo?: boolean }
+  | { kind: 'admin_input'; action: AdminInputAction; packageId?: number; prize?: string; photo?: boolean; tickets?: boolean }
   | { kind: 'giveaway_mode'; prize: string }
-  | { kind: 'giveaway_confirm'; prize: string; goal: number | null; friends: number; drawAt: string | null; photo: boolean }
+  | { kind: 'giveaway_confirm'; prize: string; goal: number | null; friends: number; drawAt: string | null; photo: boolean; tickets?: boolean }
   | { kind: 'admin_broadcast' }
   | { kind: 'admin_template'; key: TemplateKey; variant?: StageVariant }
   | { kind: 'monobank_pick'; accounts: { id: string; label: string; sendLink?: string }[] }
