@@ -123,8 +123,8 @@ describe('ticket giveaway', () => {
   it('joins only members of the channel and the chat, counts tickets for a photo and up to 3 friends, and draws by ticket', async () => {
     const duelId = await runningDuelId();
     ctx.telegram.linked = { id: CHAT, link: 'https://t.me/clash_chat' };
-    const giveaway = await ctx.services.giveaways.create({ prize: 'NFT Pepe', goal: null, tickets: true, drawAt: new Date(Date.now() + 3_600_000), drawText: 'завтра', checkMember: 1 }, null);
-    expect(giveaway).toMatchObject({ tickets: true, chatId: BigInt(CHAT), chatLink: 'https://t.me/clash_chat', friendsNeeded: 0 });
+    const giveaway = await ctx.services.giveaways.create({ prize: 'NFT Pepe', goal: null, tickets: true, photo: true, drawAt: new Date(Date.now() + 3_600_000), drawText: 'завтра', checkMember: 1 }, null);
+    expect(giveaway).toMatchObject({ tickets: true, ticketPhoto: true, chatId: BigInt(CHAT), chatLink: 'https://t.me/clash_chat', friendsNeeded: 0 });
     const post = String(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === CHANNEL.id).at(-1)!.args[0]);
     expect(post).toContain('билет');
 
@@ -187,5 +187,17 @@ describe('ticket giveaway', () => {
     // Expected 80%; a wide band keeps the test stable.
     expect(richWins / rounds).toBeGreaterThan(0.65);
     expect(richWins / rounds).toBeLessThan(0.93);
+  });
+
+  it('gives no ticket for a photo when the giveaway is without the photo bonus', async () => {
+    await runningDuelId();
+    ctx.telegram.linked = { id: CHAT, link: null };
+    const giveaway = await ctx.services.giveaways.create({ prize: 'NFT', goal: null, tickets: true, drawAt: new Date(Date.now() + 3_600_000) }, null);
+    expect(giveaway.ticketPhoto).toBe(false);
+    const post = String(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === CHANNEL.id).at(-1)!.args[0]);
+    expect(post).not.toContain('фото на батл');
+    const withPhoto = await ctx.prisma.user.findFirstOrThrow({ where: { photos: { some: { status: 'IN_BATTLE' } } } });
+    expect((await ctx.services.giveaways.join(withPhoto)).result).toBe('joined');
+    expect(await ctx.services.giveaways.ticketsOf(giveaway, withPhoto.id)).toEqual({ photo: false, friends: 0, total: 1 });
   });
 });

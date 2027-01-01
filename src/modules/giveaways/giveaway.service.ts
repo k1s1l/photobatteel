@@ -27,7 +27,7 @@ export interface GiveawayStats {
 
 export type JoinResult = 'none' | 'friends' | 'notSubscribed' | 'notInChat' | 'noPhoto' | 'joined' | 'already';
 
-/** Tickets of one person in a ticket giveaway: 1 for the subscriptions, +1 for a photo, +1 per friend (up to TICKET_FRIENDS_MAX). */
+/** Tickets of one person in a ticket giveaway: 1 for the subscriptions, +1 for a photo (if the giveaway gives it), +1 per friend (up to TICKET_FRIENDS_MAX). */
 export interface Tickets {
   photo: boolean;
   friends: number;
@@ -177,7 +177,9 @@ export class GiveawayService {
   async ticketCounts(giveaway: Giveaway, userIds: number[]): Promise<Map<number, Tickets>> {
     const result = new Map<number, Tickets>();
     if (userIds.length === 0) return result;
-    const authors = await this.prisma.photo.findMany({ where: { userId: { in: userIds }, ...this.photoFilter(giveaway) }, select: { userId: true }, distinct: ['userId'] });
+    const authors = giveaway.ticketPhoto
+      ? await this.prisma.photo.findMany({ where: { userId: { in: userIds }, ...this.photoFilter(giveaway) }, select: { userId: true }, distinct: ['userId'] })
+      : [];
     const withPhoto = new Set(authors.map((a) => a.userId));
     const groups = await this.prisma.user.groupBy({
       by: ['referredById'],
@@ -248,10 +250,10 @@ export class GiveawayService {
     }
 
     const giveaway = await this.prisma.giveaway.create({
-      data: { prize, subscriberGoal: friendsNeeded === 0 ? null : input.goal, friendsNeeded, drawAt, photoRequired, tickets, chatId: chat ? BigInt(chat.id) : null, chatLink: chat?.link ?? null, createdById: actorUserId },
+      data: { prize, subscriberGoal: friendsNeeded === 0 ? null : input.goal, friendsNeeded, drawAt, photoRequired, tickets, ticketPhoto: tickets && !!input.photo, chatId: chat ? BigInt(chat.id) : null, chatLink: chat?.link ?? null, createdById: actorUserId },
     });
     const text = tickets
-      ? this.locale.giveaway.channelPostTickets({ prize: escapeHtml(prize), draw: drawAt ? (input.drawText ?? null) : null, max: TICKET_FRIENDS_MAX, bot: this.bot.username })
+      ? this.locale.giveaway.channelPostTickets({ prize: escapeHtml(prize), draw: drawAt ? (input.drawText ?? null) : null, max: TICKET_FRIENDS_MAX, bot: this.bot.username, photo: giveaway.ticketPhoto })
       : friendsNeeded === 0
         ? this.locale.giveaway.channelPostSimple({ prize: escapeHtml(prize), draw: drawAt ? (input.drawText ?? null) : null, photo: photoRequired, bot: this.bot.username })
         : this.locale.giveaway.channelPost({ prize: escapeHtml(prize), need: giveaway.friendsNeeded, goal: input.goal });

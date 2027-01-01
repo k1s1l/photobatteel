@@ -51,7 +51,7 @@ async function joinSimple(ctx: BotContext): Promise<void> {
     const tickets = await ctx.deps.services.giveaways.ticketsOf(giveaway, user.id);
     const link = ctx.deps.services.referrals.link(user.id);
     const share = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(l.shareText)}`;
-    await ctx.reply(l.ticketsScreen({ prize, joined: result === 'joined', ...tickets, max: TICKET_FRIENDS_MAX, link, draw }), {
+    await ctx.reply(l.ticketsScreen({ prize, joined: result === 'joined', ...tickets, photoCounts: giveaway.ticketPhoto, max: TICKET_FRIENDS_MAX, link, draw }), {
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
       reply_markup: { inline_keyboard: [[{ text: ctx.locale.referrals.shareButton, url: share }], [{ text: l.checkButton, callback_data: 'gw:show' }]] },
