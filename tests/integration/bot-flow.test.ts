@@ -968,4 +968,24 @@ describe('bot: ticket giveaway', () => {
     await press(41, 'gw:show');
     expect(texts('sendMessage').at(-1)).toContain('Твои билеты: <b>1</b>');
   });
+
+  it('shows the ticket list only when the admin opened it, with hidden names', async () => {
+    ctx.telegram.linked = { id: -100555, link: null };
+    const giveaway = await ctx.services.giveaways.create({ prize: 'NFT', goal: null, tickets: true, drawAt: new Date(Date.now() + 3_600_000) }, null);
+    await sendText(41, '/start gw');
+    await sendText(42, '/start gw');
+    await press(41, 'gw:tl:1');
+    expect(api.filter((c) => c.method === 'answerCallbackQuery').at(-1)!.payload.text).toContain('закрыт');
+
+    await press(ADMIN_TG_ID, `a:gw:lo:${giveaway.id}:1`);
+    expect((await ctx.services.giveaways.get(giveaway.id))!.ticketsListOpen).toBe(true);
+    await press(41, 'gw:tl:1');
+    const list = texts('sendMessage').at(-1)!;
+    expect(list).toContain('Твои билеты: <b>№1</b>');
+    expect(list).toContain('№2 ·');
+    expect(list).not.toContain('@');
+
+    await press(ADMIN_TG_ID, `a:gw:lo:${giveaway.id}:0`);
+    expect((await ctx.services.giveaways.get(giveaway.id))!.ticketsListOpen).toBe(false);
+  });
 });

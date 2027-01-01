@@ -10,7 +10,7 @@ import type { NotificationService } from '../notifications/notification.service.
 
 export const GIVEAWAY_FRIENDS = 5;
 /** Ticket giveaways: friends beyond this many bring no more tickets. */
-export const TICKET_FRIENDS_MAX = 3;
+export const TICKET_FRIENDS_MAX = 5;
 export const MAX_PRIZE_LENGTH = 100;
 export const MAX_SUBSCRIBER_GOAL = 10_000_000;
 /** How often the background tick asks Telegram for the subscriber count. */
@@ -49,6 +49,21 @@ export interface DrawResult {
   winner: User;
   friends: number;
   entrants: number;
+}
+
+/** One person's ticket numbers, in the order people joined (numbers never move). */
+export interface TicketRange {
+  userId: number;
+  from: number;
+  to: number;
+}
+
+/** A name that shows who it might be without giving the account away: "Ni***a". */
+export function maskName(user: Pick<User, 'username' | 'firstName'>): string {
+  const base = Array.from((user.username || user.firstName || '').trim());
+  if (base.length === 0) return '***';
+  if (base.length < 4) return `${base[0]}***`;
+  return `${base.slice(0, 2).join('')}***${base.at(-1)}`;
 }
 
 export interface TicketStats {
@@ -178,12 +193,17 @@ export class GiveawayService {
     const result = new Map<number, Tickets>();
     if (userIds.length === 0) return result;
     const authors = giveaway.ticketPhoto
-      ? await this.prisma.photo.findMany({ where: { userId: { in: userIds }, ...this.photoFilter(giveaway) }, select: { userId: true }, distinct: ['userId'] })
+      ? await this.prisma.photo.findMany({
+          where: { userId: { in: userIds }, ...this.photoFilter(giveaway), ...(giveaway.drawnAt ? { createdAt: { lte: giveaway.drawnAt } } : {}) },
+          select: { userId: true },
+          distinct: ['userId'],
+        })
       : [];
     const withPhoto = new Set(authors.map((a) => a.userId));
     const groups = await this.prisma.user.groupBy({
       by: ['referredById'],
-      where: { referredById: { in: userIds }, referralCountedAt: { gte: giveaway.createdAt } },
+      // Counted until the draw: the published numbers must not move afterwards.
+      where: { referredById: { in: userIds }, referralCountedAt: { gte: giveaway.createdAt, ...(giveaway.drawnAt ? { lte: giveaway.drawnAt } : {}) } },
       _count: { _all: true },
     });
     const friends = new Map(groups.map((g) => [g.referredById!, Math.min(g._count._all, TICKET_FRIENDS_MAX)]));
@@ -193,6 +213,30 @@ export class GiveawayService {
       result.set(id, { photo, friends: f, total: 1 + (photo ? 1 : 0) + f });
     }
     return result;
+  }
+
+  /** Everybody's ticket numbers: 1..total in the order people pressed "Take part". */
+  async ticketRanges(giveaway: Giveaway): Promise<TicketRange[]> {
+    const joined = await this.prisma.giveawayEntry.findMany({ where: { giveawayId: giveaway.id }, orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }], select: { userId: true } });
+    const order = joined.map((entry) => entry.userId);
+    const counts = await this.ticketCounts(giveaway, order);
+    let next = 1;
+    return order.map((userId) => {
+      const from = next;
+      next += counts.get(userId)!.total;
+      return { userId, from, to: next - 1 };
+    });
+  }
+
+  /** The ticket giveaway people can look at: the running one, or the last drawn one. */
+  latestTickets(): Promise<Giveaway | null> {
+    return this.prisma.giveaway.findFirst({ where: { tickets: true, status: { in: ['ACTIVE', 'DRAWN'] } }, orderBy: { createdAt: 'desc' } });
+  }
+
+  /** Opens or closes the public ticket list. */
+  async setTicketsListOpen(id: number, open: boolean): Promise<Giveaway | null> {
+    const updated = await this.prisma.giveaway.updateMany({ where: { id, tickets: true }, data: { ticketsListOpen: open } });
+    return updated.count === 0 ? null : this.prisma.giveaway.findUnique({ where: { id } });
   }
 
   /** One person's tickets (shown to them in the bot). */
@@ -329,18 +373,10 @@ export class GiveawayService {
    * left the channel or the chat drops out with their tickets and the draw repeats.
    */
   private async drawTickets(giveaway: Giveaway, pool: number[], skipped: Set<number>, entrants: number, actorUserId: number | null): Promise<DrawResult | null> {
-    const joined = await this.prisma.giveawayEntry.findMany({ where: { giveawayId: giveaway.id }, orderBy: [{ createdAt: 'asc' }, { userId: 'asc' }], select: { userId: true } });
-    const order = joined.map((entry) => entry.userId);
-    const counts = await this.ticketCounts(giveaway, order);
     // Ticket numbers are fixed once: 1..total in the order people joined. People who
     // dropped out keep their numbers, those numbers just cannot win.
-    let next = 1;
-    const ranges = order.map((userId) => {
-      const from = next;
-      next += counts.get(userId)!.total;
-      return { userId, from, to: next - 1 };
-    });
-    const total = next - 1;
+    const ranges = await this.ticketRanges(giveaway);
+    const total = ranges.at(-1)?.to ?? 0;
     // Skipped people (and the previous winner on a re-draw) keep their numbers but cannot win.
     const inPool = new Set(pool);
     let alive = ranges.filter((r) => inPool.has(r.userId));
@@ -362,7 +398,7 @@ export class GiveawayService {
         alive = alive.filter((r) => r.userId !== candidateId);
         continue;
       }
-      const mine = counts.get(candidateId)!;
+      const mine = await this.ticketsOf(giveaway, candidateId);
       const updated = await this.prisma.giveaway.updateMany({
         where: { id: giveaway.id, status: giveaway.status, winnerId: giveaway.winnerId },
         data: { status: 'DRAWN', winnerId: candidateId, drawnAt: new Date(), skippedIds: [...skipped], ticketsTotal: total, winningTicket: ticket, winnerTickets: mine.total },
@@ -427,7 +463,7 @@ export class GiveawayService {
     if (giveaway?.status !== 'DRAWN') return false;
     const entrants = (await this.entrantIds(giveaway)).length;
     const text = giveaway.tickets
-      ? this.locale.giveaway.channelResultTickets({ prize: escapeHtml(giveaway.prize), entrants, tickets: giveaway.ticketsTotal ?? 0, ticket: giveaway.winningTicket ?? 0, winnerTickets: giveaway.winnerTickets ?? 0 })
+      ? this.locale.giveaway.channelResultTickets({ prize: escapeHtml(giveaway.prize), entrants, tickets: giveaway.ticketsTotal ?? 0, ticket: giveaway.winningTicket ?? 0, winnerTickets: giveaway.winnerTickets ?? 0, list: giveaway.ticketsListOpen, bot: this.bot.username })
       : this.locale.giveaway.channelResult({ prize: escapeHtml(giveaway.prize), entrants, simple: giveaway.friendsNeeded === 0 });
     await this.telegram.sendMessage(this.channel.id, text, {
       parseMode: 'HTML',

@@ -85,6 +85,10 @@ export class UserService {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
+  findManyByIds(ids: number[]): Promise<User[]> {
+    return ids.length === 0 ? Promise.resolve([]) : this.prisma.user.findMany({ where: { id: { in: ids } } });
+  }
+
   async findByTelegramId(telegramId: number): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { telegramId: BigInt(telegramId) } });
   }

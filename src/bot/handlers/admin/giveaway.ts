@@ -41,10 +41,10 @@ export async function showGiveawayAdmin(ctx: BotContext, notice?: string): Promi
         draw: giveaway.drawAt ? formatDateTime(giveaway.drawAt, ctx.deps.env.TIMEZONE, ctx.locale.intl) : null,
         photo: giveaway.photoRequired,
       }) +
-      (ticketStats ? `\n${giveaway.ticketPhoto ? g.modeTicketsPhoto : g.modeTickets}\n${g.ticketsLine(ticketStats)}` : ''),
+      (ticketStats ? `\n${giveaway.ticketPhoto ? g.modeTicketsPhoto : g.modeTickets}\n${g.ticketsLine(ticketStats)}\n${g.ticketsListState(giveaway.ticketsListOpen)}` : ''),
     {
       keyboard: inline([
-        ...(ticketStats ? [[button(g.announceTicketsButton, `a:gw:at:${giveaway.id}`)]] : []),
+        ...(ticketStats ? [[button(g.announceTicketsButton, `a:gw:at:${giveaway.id}`)], [listToggle(ctx, giveaway)]] : []),
         [button(g.drawButton, `a:gw:d:${giveaway.id}`)],
         [button(g.listButton, `a:gw:ls:${giveaway.id}`)],
         [button(g.refreshButton, 'a:gw')],
@@ -55,6 +55,12 @@ export async function showGiveawayAdmin(ctx: BotContext, notice?: string): Promi
   );
 }
 
+/** Opens or hides the public ticket list. */
+function listToggle(ctx: BotContext, giveaway: Giveaway) {
+  const g = ctx.locale.giveaway.admin;
+  return giveaway.ticketsListOpen ? button(g.ticketsListCloseButton, `a:gw:lo:${giveaway.id}:0`) : button(g.ticketsListOpenButton, `a:gw:lo:${giveaway.id}:1`);
+}
+
 async function showDrawn(ctx: BotContext, giveaway: Giveaway, notice?: string): Promise<void> {
   const g = ctx.locale.giveaway.admin;
   const winner = giveaway.winnerId ? await ctx.deps.services.users.findById(giveaway.winnerId) : null;
@@ -62,10 +68,14 @@ async function showDrawn(ctx: BotContext, giveaway: Giveaway, notice?: string): 
     ? `<a href="tg://user?id=${winner.telegramId}">${escapeHtml(displayName(winner))}</a>` + (winner.username ? ` (@${escapeHtml(winner.username)})` : '') + ` · ID ${winner.telegramId}`
     : '—';
   const stats = await ctx.deps.services.giveaways.stats(giveaway);
-  const ticketsNote = giveaway.tickets && giveaway.winningTicket ? `\n\n🎟 ${g.ticketsDrawn({ ticket: giveaway.winningTicket, total: giveaway.ticketsTotal ?? 0, winnerTickets: giveaway.winnerTickets ?? 0 })}` : '';
+  const ticketsNote =
+    giveaway.tickets && giveaway.winningTicket
+      ? `\n\n🎟 ${g.ticketsDrawn({ ticket: giveaway.winningTicket, total: giveaway.ticketsTotal ?? 0, winnerTickets: giveaway.winnerTickets ?? 0 })}\n${g.ticketsListState(giveaway.ticketsListOpen)}`
+      : '';
   await respond(ctx, (notice ? `${notice}\n\n` : '') + g.drawn({ prize: escapeHtml(giveaway.prize), winner: name, friends: giveaway.friendsNeeded, entrants: stats.entrants }) + ticketsNote, {
     keyboard: inline([
       [button(g.announceButton, `a:gw:an:${giveaway.id}`)],
+      ...(giveaway.tickets ? [[listToggle(ctx, giveaway)]] : []),
       [button(g.listButton, `a:gw:ls:${giveaway.id}`)],
       [button(g.rerollButton, `a:gw:dy:${giveaway.id}`)],
       [button(g.newButton, 'a:gw:new')],
@@ -234,8 +244,26 @@ export function registerGiveawayAdminHandlers(admin: Composer<BotContext>): void
     const giveaway = await giveaways.get(matchInt(ctx));
     if (!giveaway) return answer(ctx, ctx.locale.common.alreadyProcessed);
     await answer(ctx);
-    const { users, total } = await giveaways.entrants(giveaway);
     const g = ctx.locale.giveaway.admin;
+    if (giveaway.tickets) {
+      // Full names with their ticket numbers (the admin's copy of the public list).
+      const ranges = await giveaways.ticketRanges(giveaway);
+      const shown = ranges.slice(0, 80);
+      const people = new Map((await ctx.deps.services.users.findManyByIds(shown.map((r) => r.userId))).map((u) => [u.id, u]));
+      const rows = shown.map((r) => {
+        const user = people.get(r.userId);
+        const name = user ? [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || '👤' : '👤';
+        const numbers = r.from === r.to ? `№${r.from}` : `№${r.from}–${r.to}`;
+        const link = user ? `<a href="tg://user?id=${user.telegramId}">${escapeHtml(name)}</a>` + (user.username ? ` @${escapeHtml(user.username)}` : '') : name;
+        return `${numbers} · ${link} (${r.to - r.from + 1})`;
+      });
+      const text =
+        `${g.ticketsFullTitle({ prize: escapeHtml(giveaway.prize), entrants: ranges.length, tickets: ranges.at(-1)?.to ?? 0 })}\n\n${rows.length > 0 ? rows.join('\n') : g.listEmpty}` +
+        (ranges.length > shown.length ? `\n\n${g.listMore(ranges.length - shown.length)}` : '');
+      await respond(ctx, text, { keyboard: inline([[button(ctx.locale.common.back, 'a:gw')]]), forceNew: true });
+      return;
+    }
+    const { users, total } = await giveaways.entrants(giveaway);
     const lines = users.map(
       (user, i) => {
         // Profile name as the link, then @username (when both are missing: "👤").
@@ -245,6 +273,14 @@ export function registerGiveawayAdminHandlers(admin: Composer<BotContext>): void
     );
     const text = `${g.listTitle({ prize: escapeHtml(giveaway.prize), total })}\n\n${lines.length > 0 ? lines.join('\n') : g.listEmpty}` + (total > users.length ? `\n\n${g.listMore(total - users.length)}` : '');
     await respond(ctx, text, { keyboard: inline([[button(ctx.locale.common.back, 'a:gw')]]), forceNew: true });
+  });
+
+  admin.action(/^a:gw:lo:(\d+):([01])$/, async (ctx) => {
+    const match = (ctx as BotContext & { match?: RegExpExecArray }).match!;
+    const updated = await ctx.deps.services.giveaways.setTicketsListOpen(Number(match[1]), match[2] === '1');
+    if (!updated) return answer(ctx, ctx.locale.common.alreadyProcessed);
+    await answer(ctx, ctx.locale.giveaway.admin.ticketsListState(updated.ticketsListOpen));
+    await showGiveawayAdmin(ctx);
   });
 
   admin.action(/^a:gw:at:(\d+)$/, async (ctx) => {

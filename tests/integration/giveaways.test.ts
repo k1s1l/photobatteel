@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { User } from '../../src/generated/prisma/client.js';
+import { maskName } from '../../src/modules/giveaways/giveaway.service.js';
 import { referralPayload } from '../../src/modules/referrals/referral.service.js';
 import { CHANNEL, createAdmin, createEntry, createTestContext, createUser, openBattle, postPendingDuels, startBattle, type TestContext } from '../helpers/context.js';
 
@@ -141,26 +142,36 @@ describe('ticket giveaway', () => {
     for (const user of [alice, bob, carol]) expect((await ctx.services.giveaways.join(user)).result).toBe('joined');
     expect((await ctx.services.giveaways.join(alice)).result).toBe('already');
 
-    // Alice: a photo since the start + 5 friends (only 3 count) = 5 tickets; Bob 1 friend = 2; Carol 1.
-    await bringFriends(alice, 5, duelId);
+    // Alice: a photo since the start + 6 friends (only 5 count) = 7 tickets; Bob 1 friend = 2; Carol 1.
+    await bringFriends(alice, 6, duelId);
     await bringFriends(bob, 1, duelId);
     expect(sentTo(bob.telegramId).some((t) => t.includes('+1 билет'))).toBe(true);
 
     const fresh = (await ctx.services.giveaways.get(giveaway.id))!;
-    expect(await ctx.services.giveaways.ticketsOf(fresh, alice.id)).toEqual({ photo: true, friends: 3, total: 5 });
+    expect(await ctx.services.giveaways.ticketsOf(fresh, alice.id)).toEqual({ photo: true, friends: 5, total: 7 });
     expect(await ctx.services.giveaways.ticketsOf(fresh, bob.id)).toEqual({ photo: false, friends: 1, total: 2 });
-    expect(await ctx.services.giveaways.ticketStats(fresh)).toEqual({ entrants: 3, tickets: 8 });
+    expect(await ctx.services.giveaways.ticketStats(fresh)).toEqual({ entrants: 3, tickets: 10 });
+    expect(await ctx.services.giveaways.ticketRanges(fresh)).toEqual([
+      { userId: alice.id, from: 1, to: 7 },
+      { userId: bob.id, from: 8, to: 9 },
+      { userId: carol.id, from: 10, to: 10 },
+    ]);
 
-    expect(await ctx.services.giveaways.announceTickets(giveaway.id)).toEqual({ entrants: 3, tickets: 8 });
-    expect(String(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === CHANNEL.id).at(-1)!.args[0])).toContain('Всего билетов: <b>8</b>');
+    expect(await ctx.services.giveaways.announceTickets(giveaway.id)).toEqual({ entrants: 3, tickets: 10 });
+    expect(String(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === CHANNEL.id).at(-1)!.args[0])).toContain('Всего билетов: <b>10</b>');
 
     // Alice and Carol left the chat: only Bob can win. Numbers stay as announced:
-    // Alice 1–5, Bob 6–7, Carol 8 (in the order they joined).
+    // Alice 1–7, Bob 8–9, Carol 10 (in the order they joined).
     ctx.telegram.chatNonMembers.set(CHAT, new Set([Number(alice.telegramId), Number(carol.telegramId)]));
     const result = (await ctx.services.giveaways.draw(giveaway.id, null))!;
     expect(result.winner.id).toBe(bob.id);
-    expect(result.giveaway).toMatchObject({ status: 'DRAWN', ticketsTotal: 8, winnerTickets: 2 });
-    expect([6, 7]).toContain(result.giveaway.winningTicket);
+    expect(result.giveaway).toMatchObject({ status: 'DRAWN', ticketsTotal: 10, winnerTickets: 2 });
+    expect([8, 9]).toContain(result.giveaway.winningTicket);
+
+    // A friend counted after the draw does not move the published numbers.
+    await bringFriends(carol, 1, duelId);
+    const drawn = (await ctx.services.giveaways.get(giveaway.id))!;
+    expect((await ctx.services.giveaways.ticketRanges(drawn)).at(-1)).toEqual({ userId: carol.id, from: 10, to: 10 });
 
     await ctx.services.giveaways.announce(giveaway.id);
     const announced = String(ctx.telegram.callsOf('sendMessage').filter((c) => c.chatId === CHANNEL.id).at(-1)!.args[0]);
@@ -199,5 +210,11 @@ describe('ticket giveaway', () => {
     const withPhoto = await ctx.prisma.user.findFirstOrThrow({ where: { photos: { some: { status: 'IN_BATTLE' } } } });
     expect((await ctx.services.giveaways.join(withPhoto)).result).toBe('joined');
     expect(await ctx.services.giveaways.ticketsOf(giveaway, withPhoto.id)).toEqual({ photo: false, friends: 0, total: 1 });
+  });
+
+  it('hides names in the public list', () => {
+    expect(maskName({ username: 'nikita_k', firstName: 'Никита' })).toBe('ni***k');
+    expect(maskName({ username: null, firstName: 'Оля' })).toBe('О***');
+    expect(maskName({ username: null, firstName: '' })).toBe('***');
   });
 });

@@ -504,10 +504,11 @@ export const ru = {
       (p.draw ? `Итог: <b>${p.draw}</b> 🍀` : 'Итог скоро 🍀'),
     channelTicketStats: (p: { prize: string; entrants: number; tickets: number }) =>
       `🎟 <b>Розыгрыш «${p.prize}»</b>\n\nУчастников: <b>${p.entrants}</b>\nВсего билетов: <b>${p.tickets}</b>\n\nСкоро вытянем победителя 🍀`,
-    channelResultTickets: (p: { prize: string; entrants: number; tickets: number; ticket: number; winnerTickets: number }) =>
+    channelResultTickets: (p: { prize: string; entrants: number; tickets: number; ticket: number; winnerTickets: number; list: boolean; bot: string }) =>
       `🎉 <b>Розыгрыш «${p.prize}» завершён!</b>\n\n` +
       `Участников: ${p.entrants}, билетов в барабане: ${p.tickets}.\n` +
       `Выпал билет <b>№${p.ticket}</b> — у победителя было билетов: ${p.winnerTickets}.\n\n` +
+      (p.list ? `Чей это билет, можно проверить в @${p.bot} → «Розыгрыш» → «Список билетов».\n\n` : '') +
       'Победитель уже получил сообщение от бота. Всем спасибо за участие ❤️',
     ticketsScreen: (p: { prize: string; joined: boolean; photo: boolean; photoCounts: boolean; friends: number; max: number; total: number; link: string; draw: string | null }) =>
       (p.joined ? `✅ <b>Ты участвуешь в розыгрыше «${p.prize}»!</b>` : `🎁 <b>Розыгрыш «${p.prize}»</b> — ты уже участвуешь ✅`) +
@@ -519,6 +520,13 @@ export const ru = {
       (p.draw ? `Итог: ${p.draw}. ` : '') + 'Не отписывайся от канала и чата до розыгрыша 🍀',
     ticketsNotInChat: (p: { prize: string }) => `🎁 <b>Розыгрыш: ${p.prize}</b>\n\nЕщё одно условие: вступи в наш чат и нажми «Проверить».`,
     chatButton: '💬 Вступить в чат',
+    ticketsListButton: '📋 Список билетов',
+    ticketsListClosed: 'Список билетов пока закрыт.',
+    ticketsListTitle: (p: { prize: string; entrants: number; tickets: number; page: number; pages: number }) =>
+      `📋 <b>Билеты розыгрыша «${p.prize}»</b>\nУчастников: ${p.entrants}, билетов: ${p.tickets}` + (p.pages > 1 ? ` · стр. ${p.page} из ${p.pages}` : ''),
+    ticketsListMine: (p: { from: number; to: number }) => `Твои билеты: <b>${p.from === p.to ? `№${p.from}` : `№${p.from}–${p.to}`}</b>`,
+    ticketsListWon: (p: { ticket: number }) => `🏆 Выпал билет <b>№${p.ticket}</b>`,
+    ticketsListHint: 'Имена скрыты, номера закреплены по порядку вступления и не меняются.',
     ticketAdded: (p: { prize: string; friends: number; max: number; total: number }) =>
       `🎟 Друг засчитан — +1 билет в розыгрыше «${p.prize}»! Друзей: ${p.friends} из ${p.max}, твоих билетов: ${p.total}.`,
     joinButton: '🎁 Участвовать',
@@ -553,6 +561,10 @@ export const ru = {
       none: 'Сейчас розыгрыша нет.\n\nДва варианта: 🙋 просто подписка — участник жмёт «Участвовать», бот проверяет подписку и сам разыгрывает в заданное время; 👥 5 друзей — участник приглашает 5 новых друзей (подписка + голос в батле).',
       modeTickets: '🎟 Билеты: канал + чат + друзья',
       modeTicketsPhoto: '🎟 Билеты: канал + чат + друзья + фото',
+      ticketsListOpenButton: '👁 Открыть список билетов',
+      ticketsListCloseButton: '🙈 Скрыть список билетов',
+      ticketsListState: (open: boolean): string => (open ? 'Список билетов: открыт для всех 👁' : 'Список билетов: скрыт 🙈'),
+      ticketsFullTitle: (p: { prize: string; entrants: number; tickets: number }) => `<b>🎟 Билеты «${p.prize}»</b>: участников ${p.entrants}, билетов ${p.tickets}`,
       noChat: 'У канала нет чата для обсуждений. Привяжи чат (настройки канала → Обсуждение) и запусти снова.',
       botNotInChat: 'Бот не видит участников чата. Добавь бота в чат администратором и запусти снова.',
       announceTicketsButton: '📣 Показать в канале участников и билеты',

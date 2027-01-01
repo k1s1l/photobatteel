@@ -455,6 +455,7 @@ model Giveaway {
   /// Ticket giveaway: channel + discussion chat subscription to join; +1 ticket for a photo, +1 per friend (up to 3)
   tickets        Boolean        @default(false)
   ticketPhoto    Boolean        @default(false)
+  ticketsListOpen Boolean       @default(false)
   /// The channel's discussion chat people must be in (ticket giveaways)
   chatId         BigInt?
   chatLink       String?
